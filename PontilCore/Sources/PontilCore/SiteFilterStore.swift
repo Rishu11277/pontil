@@ -81,5 +81,7 @@ public struct OwnFilters: Sendable {
 
 extension Bundle {
     /// A short list that ships with the app, so the first launch is protected before any download.
-    public static var baselineFilters: URL { Bundle.module.url(forResource: "baseline", withExtension: "txt")! }
+    public static var baselineFilters: URL {
+        Bundle.main.url(forResource: "baseline", withExtension: "txt") ?? Bundle.module.url(forResource: "baseline", withExtension: "txt")!
+    }
 }
