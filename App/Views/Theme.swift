@@ -162,3 +162,27 @@ struct AnchorReader: NSViewRepresentable {
     }
     func updateNSView(_ view: NSView, context: Context) {}
 }
+
+/// Runs an action for the middle mouse button and lets every other click through.
+private struct MiddleClick: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Catcher: NSView {
+        var action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, [.otherMouseDown, .otherMouseUp].contains(event.type), event.buttonNumber == 2 else { return nil }
+            return super.hitTest(point)
+        }
+        override func otherMouseDown(with event: NSEvent) {}
+        override func otherMouseUp(with event: NSEvent) {
+            if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
+        }
+    }
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
+}
+
+extension View {
+    func onMiddleClick(perform action: @escaping () -> Void) -> some View { overlay { MiddleClick(action: action).accessibilityHidden(true) } }
+}

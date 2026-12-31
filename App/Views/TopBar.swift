@@ -11,8 +11,8 @@ struct TopBar: View {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
                     Spacer().frame(width: window.isFullScreen ? 4 : 68)
-                    Button("Back", systemImage: "chevron.left") { window.currentTab?.goBack() }.disabled(window.currentTab?.canGoBack != true)
-                    Button("Forward", systemImage: "chevron.right") { window.currentTab?.goForward() }.disabled(window.currentTab?.canGoForward != true)
+                    Button("Back", systemImage: "chevron.left") { window.currentTab?.goBack() }.disabled(window.currentTab?.canGoBack != true).help(Command.back.hint("Back"))
+                    Button("Forward", systemImage: "chevron.right") { window.currentTab?.goForward() }.disabled(window.currentTab?.canGoForward != true).help(Command.forward.hint("Forward"))
                 }
                 .padding(.horizontal, 8).frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
 
@@ -24,7 +24,7 @@ struct TopBar: View {
                         HStack(spacing: 4) {
                             ForEach(browser.pins(in: window.spaceID)) { pin in TopPin(window: window, pin: pin) }
                             ForEach(window.spaceTabs) { tab in TopTab(window: window, tab: tab) }
-                            Button("New Tab", systemImage: "plus") { window.newTab() }
+                            Button("New Tab", systemImage: "plus") { window.newTab() }.help(Command.newTab.hint("New tab"))
                         }
                         .padding(.horizontal, 6)
                     }
@@ -101,7 +101,7 @@ private struct TopTab: View {
         }
         .font(.callout).padding(.leading, 10).padding(.trailing, 7).frame(minWidth: 90, idealWidth: 170, maxWidth: 190).frame(height: 32)
         .background(.primary.opacity(isCurrent ? 0.13 : isVisible ? 0.09 : isHovered ? 0.06 : 0), in: .capsule)
-        .contentShape(.capsule).onTapGesture { window.select(tab) }.onHover { isHovered = $0 }
+        .contentShape(.capsule).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onHover { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }
         .help(tab.displayTitle).accessibilityElement(children: .combine).accessibilityLabel(tab.displayTitle)
@@ -142,12 +142,12 @@ struct ToolButtons: View {
         switch item {
         case .library:
             Button(item.name, systemImage: item.symbol) { window.toggleLibrary(.history) }
-                .buttonStyle(QuietButtonStyle(isActive: window.library != nil && window.library != .downloads)).help("History and bookmarks (\(Command.showHistory.combo?.symbols ?? ""))")
+                .buttonStyle(QuietButtonStyle(isActive: window.library != nil && window.library != .downloads)).help(Command.showHistory.hint("History and bookmarks"))
         case .assistant:
             Button(item.name, systemImage: item.symbol) { window.toggleAssistant() }
-                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).disabled(window.currentTab == nil).help("Ask this page (\(Command.assistant.combo?.symbols ?? ""))")
+                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).disabled(window.currentTab == nil).help(Command.assistant.hint("Ask this page"))
         case .settings:
-            Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help("Settings (\(Command.settings.combo?.symbols ?? ""))")
+            Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help(Command.settings.hint("Settings"))
         }
     }
 }

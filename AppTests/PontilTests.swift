@@ -597,6 +597,8 @@ import WebKit
         try await until("the video pops out") {
             (try? await script(tab, "return document.querySelector('video').webkitPresentationMode") as? String) == "picture-in-picture"
         }
+        // WebKit ignores the way back until the way out has finished.
+        try await Task.sleep(for: .seconds(2))
         tab.togglePictureInPicture()
         try await until("the video comes back") {
             (try? await script(tab, "return document.querySelector('video').webkitPresentationMode") as? String) == "inline"
@@ -629,7 +631,7 @@ import WebKit
         defer { close(window) }
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
-        let dead = URL(string: "http://localhost:9/")!
+        let dead = URL(string: "http://localhost:8099/")!
         tab.load(dead)
         try await until("the failure shows") { tab.failure != nil }
         #expect(tab.url == dead)
@@ -671,6 +673,32 @@ import WebKit
         try await until("it asks again") { host.attachedSheet != nil }
         host.endSheet(try #require(host.attachedSheet), returnCode: .alertFirstButtonReturn)
         try await until("then it closes") { !window.tabs.contains { $0 === tab } }
+    }
+
+    @Test func middleClickClosesATab() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let first = window.open(page("basic.html"), in: .newTab)
+        try await loaded(first, "Basic")
+        let second = window.open(page("notes.html"), in: .newTab)
+        try await loaded(second, "Notes")
+        try await Task.sleep(for: .milliseconds(500))
+        let host = try #require(window.controller?.window), content = try #require(host.contentView)
+        // Looks down the sidebar for the rows, instead of repeating the layout's numbers here.
+        for y in stride(from: 100.0, to: 340, by: 10) where window.tabs.count == 2 {
+            let spot = NSPoint(x: 100, y: host.frame.height - y)
+            for type in [CGEventType.otherMouseDown, .otherMouseUp] {
+                let screen = host.convertPoint(toScreen: spot), top = NSScreen.screens[0].frame.maxY
+                let raw = try #require(CGEvent(
+                    mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: screen.x, y: top - screen.y), mouseButton: .center))
+                raw.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(host.windowNumber))
+                raw.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(host.windowNumber))
+                if let event = NSEvent(cgEvent: raw), event.window === host { NSApp.postEvent(event, atStart: false) }
+            }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        _ = content
+        #expect(window.tabs.count == 1)
     }
 
     @Test func sheetsDoNotBlockQuitting() async throws {

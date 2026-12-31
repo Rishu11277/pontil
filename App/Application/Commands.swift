@@ -175,6 +175,9 @@ enum Command: String, CaseIterable, Identifiable {
         return KeyCombo(text: custom)
     }
 
+    /// A tooltip that names the current shortcut, if there is one.
+    func hint(_ text: String) -> String { combo.map { "\(text) (\($0.symbols))" } ?? text }
+
     /// Commands a page may never take over, so there is always a way out of a tab. Showing the sidebar is not one of
     /// them: ⌘S saves in many web editors, and those come first.
     static let reserved: [Command] = [

@@ -376,7 +376,7 @@ private struct PageSettings: View {
                 ForEach([0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2], id: \.self) { Text($0, format: .percent).tag($0) }
             }
             LabeledContent {
-                Button("Reset \(browser.settings.zoomBySite.count) Sites") { browser.settings.zoomBySite = [:] }.disabled(browser.settings.zoomBySite.isEmpty)
+                Button(browser.settings.zoomBySite.isEmpty ? "Reset" : "Reset \(browser.settings.zoomBySite.count)") { browser.settings.zoomBySite = [:] }.disabled(browser.settings.zoomBySite.isEmpty)
             } label: { Explained("Sites with their own zoom", "Pontil remembers the size you choose for each site.") }
             Picker("Smallest text", selection: $browser.settings.minimumFontSize) {
                 Text("Any size").tag(0)

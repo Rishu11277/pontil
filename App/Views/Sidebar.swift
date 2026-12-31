@@ -11,11 +11,11 @@ struct Sidebar: View {
             HStack(spacing: 2) {
                 Spacer().frame(width: 66)
                 Spacer()
-                Button("Hide Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help("Hide the sidebar (⌘S)")
+                Button("Hide Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help(Command.toggleSidebar.hint("Hide the sidebar"))
                 Button("Back", systemImage: "chevron.left") { window.currentTab?.goBack() }
-                    .disabled(window.currentTab?.canGoBack != true).help("Back (⌘[)")
+                    .disabled(window.currentTab?.canGoBack != true).help(Command.back.hint("Back"))
                 Button("Forward", systemImage: "chevron.right") { window.currentTab?.goForward() }
-                    .disabled(window.currentTab?.canGoForward != true).help("Forward (⌘])")
+                    .disabled(window.currentTab?.canGoForward != true).help(Command.forward.hint("Forward"))
             }
             .buttonStyle(QuietButtonStyle())
             .frame(height: 28)
@@ -91,15 +91,15 @@ struct AddressPill: View {
 
             if let tab, tab.url != nil {
                 if tab.isReadable, tab.reader == nil {
-                    Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help("Show in Reader (⇧⌘R)")
+                    Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
                 }
                 Button("Page Controls", systemImage: "slider.horizontal.3") { showsControls.toggle() }
                     .help("Blocking, zoom, sharing and more")
                     .popover(isPresented: $showsControls, arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
                 if tab.isLoading {
-                    Button("Stop", systemImage: "xmark") { tab.stop() }.help("Stop (⌘.)")
+                    Button("Stop", systemImage: "xmark") { tab.stop() }.help(Command.stop.hint("Stop"))
                 } else {
-                    Button("Reload", systemImage: "arrow.clockwise") { tab.reload() }.help("Reload (⌘R)")
+                    Button("Reload", systemImage: "arrow.clockwise") { tab.reload() }.help(Command.reload.hint("Reload"))
                 }
             }
         }
@@ -263,7 +263,7 @@ private struct TabList: View {
                         }
                         .foregroundStyle(.secondary).padding(.horizontal, 10).frame(height: Theme.rowHeight).contentShape(.rect)
                     }
-                    .buttonStyle(RowButtonStyle()).help("New tab (⌘T)")
+                    .buttonStyle(RowButtonStyle()).help(Command.newTab.hint("New tab"))
                     ForEach(rows, id: \.first!.id) { row in
                         if row.count == 1 { TabRow(window: window, tab: row[0]) } else { SplitRow(window: window, tabs: row) }
                     }
@@ -314,13 +314,14 @@ struct TabRow: View {
             Spacer(minLength: 0)
             if isHovered || isCurrent || Browser.shared.settings.alwaysShowsCloseButtons {
                 Button("Close Tab", systemImage: "xmark") { withAnimation(Theme.quick) { window.close(tab) } }
-                    .buttonStyle(QuietButtonStyle(size: 20)).help("Close tab (⌘W)")
+                    .buttonStyle(QuietButtonStyle(size: 20)).help(Command.closeTab.hint("Close tab"))
             }
         }
         .padding(.leading, 10).padding(.trailing, 7).frame(height: Theme.rowHeight)
         .background(.primary.opacity(isCurrent ? 0.13 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: Theme.rowRadius))
         .contentShape(.rect)
         .onTapGesture { window.select(tab) }
+        .onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }
         .onHover { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }
@@ -349,6 +350,7 @@ private struct SplitRow: View {
                 .padding(.horizontal, 8).frame(height: 30)
                 .background(.primary.opacity(isCurrent ? 0.13 : 0.05), in: .rect(cornerRadius: max(Theme.rowRadius - 3, 2)))
                 .contentShape(.rect).onTapGesture { window.select(tab) }
+                .onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }
                 .contextMenu { TabMenu(window: window, tab: tab) }
                 .help(tab.displayTitle).accessibilityLabel("\(tab.displayTitle), in split view")
                 .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
@@ -458,7 +460,7 @@ struct DownloadsButton: View {
                             .rotationEffect(.degrees(-90)).padding(3).allowsHitTesting(false)
                     }
                 }
-                .symbolEffect(.bounce, value: browser.downloads.startCount).help("Downloads (⇧⌘J)")
+                .symbolEffect(.bounce, value: browser.downloads.startCount).help(Command.showDownloads.hint("Downloads"))
         }
     }
 }
@@ -468,6 +470,18 @@ struct SpaceDots: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
+        // Many Spaces scroll instead of squeezing the buttons beside them.
+        if browser.spaces.count > 5 {
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal) { row }.scrollIndicators(.never).frame(maxWidth: 134).frame(height: 24)
+                    .onChange(of: window.spaceID, initial: true) { _, id in withAnimation(Theme.quick) { scroller.scrollTo(id) } }
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 2) {
             ForEach(browser.spaces) { space in
                 let isCurrent = space.id == window.spaceID
