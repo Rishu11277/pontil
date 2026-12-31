@@ -1,0 +1,33 @@
+# Loads popular extensions from the Chrome Web Store and reports which ones start.
+name: Extensions
+on:
+  push:
+    branches: [next]
+    paths: ["compare/extensions/**", "App/Resources/Compat.js", "PontilCore/Sources/PontilCore/Extension*.swift", ".github/workflows/extensions.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: extensions-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  load:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sw_vers -productVersion
+          mkdir -p Look.app/Contents/MacOS
+          swiftc -O -swift-version 5 -target arm64-apple-macos26.0 PontilCore/Sources/PontilCore/Extension*.swift compare/extensions/main.swift -o Look.app/Contents/MacOS/Look
+          cat > Look.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.pontil.look</string><key>CFBundleExecutable</key><string>Look</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>
+          PLIST
+          codesign --force --sign - Look.app
+          Look.app/Contents/MacOS/Look App/Resources/Compat.js compare/extensions/ids.txt 2>&1 | grep -vE "^\s*$|CFPreferences|IMKCF"
