@@ -1,37 +1,41 @@
 import AppKit
 import PontilCore
 
-/// A menu item that runs a closure and asks another one whether it applies right now.
-final class ActionItem: NSMenuItem, NSMenuItemValidation {
+/// Runs a closure for a menu item and asks another one whether it applies right now.
+final class MenuAction: NSObject, NSMenuItemValidation {
     private let run: () -> Void
     private let isAvailable: () -> Bool
     private let isChecked: (() -> Bool)?
 
-    init(
-        _ title: String, _ combo: KeyCombo? = nil, when isAvailable: @escaping () -> Bool = { true },
-        checked isChecked: (() -> Bool)? = nil, _ run: @escaping () -> Void
-    ) {
+    private init(run: @escaping () -> Void, isAvailable: @escaping () -> Bool, isChecked: (() -> Bool)?) {
         self.run = run
         self.isAvailable = isAvailable
         self.isChecked = isChecked
-        super.init(title: title, action: #selector(perform(_:)), keyEquivalent: combo?.key ?? "")
-        keyEquivalentModifierMask = combo?.modifiers ?? []
-        target = self
     }
 
-    convenience init(
+    static func item(
+        _ title: String, _ combo: KeyCombo? = nil, when isAvailable: @escaping () -> Bool = { true },
+        checked isChecked: (() -> Bool)? = nil, _ run: @escaping () -> Void
+    ) -> NSMenuItem {
+        let action = MenuAction(run: run, isAvailable: isAvailable, isChecked: isChecked)
+        let item = NSMenuItem(title: title, action: #selector(perform(_:)), keyEquivalent: combo?.key ?? "")
+        item.keyEquivalentModifierMask = combo?.modifiers ?? []
+        item.target = action
+        // The target is a weak reference. This keeps the action alive as long as its item.
+        item.representedObject = action
+        return item
+    }
+
+    static func item(
         _ command: Command, when isAvailable: @escaping () -> Bool = { true }, checked: (() -> Bool)? = nil, _ run: @escaping () -> Void
-    ) {
-        self.init(command.title, command.combo, when: isAvailable, checked: checked, run)
+    ) -> NSMenuItem {
+        item(command.title, command.combo, when: isAvailable, checked: checked, run)
     }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError("Menu items are made in code") }
 
     @objc private func perform(_ sender: Any?) { run() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if let isChecked { state = isChecked() ? .on : .off }
+        if let isChecked { menuItem.state = isChecked() ? .on : .off }
         return isAvailable()
     }
 }
@@ -75,11 +79,11 @@ enum MainMenu {
         NSApp.servicesMenu = servicesMenu
         return menu("Pontil", [
             system("About Pontil", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
-            ActionItem("Check for Updates…") { Task { await UpdateChecker.check(isManual: true) } },
+            MenuAction.item("Check for Updates…") { Task { await UpdateChecker.check(isManual: true) } },
             .separator(),
-            ActionItem(.settings) { SettingsWindow.show() },
-            ActionItem("Make Pontil the Default Browser…", when: { !DefaultBrowser.isPontil }) { DefaultBrowser.request() },
-            ActionItem("Import From Another Browser…") { SettingsWindow.show(.importing) },
+            MenuAction.item(.settings) { SettingsWindow.show() },
+            MenuAction.item("Make Pontil the Default Browser…", when: { !DefaultBrowser.isPontil }) { DefaultBrowser.request() },
+            MenuAction.item("Import From Another Browser…") { SettingsWindow.show(.importing) },
             .separator(), services, .separator(),
             system("Hide Pontil", #selector(NSApplication.hide(_:)), "h"),
             system("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -91,22 +95,22 @@ enum MainMenu {
 
     private static var file: NSMenu {
         menu("File", [
-            ActionItem(.newTab) { anyWindow().newTab() },
-            ActionItem(.newWindow) { browser.openWindow() },
-            ActionItem(.newPrivateWindow) { browser.openWindow(isPrivate: true) },
-            ActionItem(.reopenTab, when: { window?.canReopenTab == true }) { window?.reopenTab() },
-            ActionItem(.openAddress) { anyWindow().showCommandBar(.edit) },
-            ActionItem("Open File…", KeyCombo("o")) { openFile() },
+            MenuAction.item(.newTab) { anyWindow().newTab() },
+            MenuAction.item(.newWindow) { browser.openWindow() },
+            MenuAction.item(.newPrivateWindow) { browser.openWindow(isPrivate: true) },
+            MenuAction.item(.reopenTab, when: { window?.canReopenTab == true }) { window?.reopenTab() },
+            MenuAction.item(.openAddress) { anyWindow().showCommandBar(.edit) },
+            MenuAction.item("Open File…", KeyCombo("o")) { openFile() },
             .separator(),
-            ActionItem(.closeTab) {
+            MenuAction.item(.closeTab) {
                 if let key = NSApp.keyWindow, !(key is BrowserWindow) { key.performClose(nil) } else { window?.closeCurrent() }
             },
-            ActionItem(.closeWindow) { NSApp.keyWindow?.performClose(nil) },
+            MenuAction.item(.closeWindow) { NSApp.keyWindow?.performClose(nil) },
             .separator(),
-            ActionItem("Share…", when: hasTab) { window?.share() },
-            ActionItem(.copyLink, when: hasTab) { window?.copyLink() },
-            ActionItem(.savePDF, when: hasTab) { tab?.exportPDF() },
-            ActionItem(.print, when: hasTab) { tab?.printPage() },
+            MenuAction.item("Share…", when: hasTab) { window?.share() },
+            MenuAction.item(.copyLink, when: hasTab) { window?.copyLink() },
+            MenuAction.item(.savePDF, when: hasTab) { tab?.exportPDF() },
+            MenuAction.item(.print, when: hasTab) { tab?.printPage() },
         ])
     }
 
@@ -121,9 +125,9 @@ enum MainMenu {
     private static var edit: NSMenu {
         let find = NSMenuItem(title: "Find", action: nil, keyEquivalent: "")
         find.submenu = menu("Find", [
-            ActionItem(.find, when: hasTab) { window?.showFind() },
-            ActionItem(.findNext, when: { window?.find != nil }) { window?.findNext() },
-            ActionItem(.findPrevious, when: { window?.find != nil }) { window?.findNext(backwards: true) },
+            MenuAction.item(.find, when: hasTab) { window?.showFind() },
+            MenuAction.item(.findNext, when: { window?.find != nil }) { window?.findNext() },
+            MenuAction.item(.findPrevious, when: { window?.find != nil }) { window?.findNext(backwards: true) },
         ])
         return menu("Edit", [
             system("Undo", Selector(("undo:")), "z"),
@@ -140,74 +144,74 @@ enum MainMenu {
 
     private static var view: NSMenu {
         menu("View", [
-            ActionItem(.toggleSidebar, when: hasWindow, checked: { window?.isSidebarVisible == true && browser.settings.layout == .sidebar }) {
+            MenuAction.item(.toggleSidebar, when: hasWindow, checked: { window?.isSidebarVisible == true && browser.settings.layout == .sidebar }) {
                 window?.toggleSidebar()
             },
-            ActionItem(.togglePlacement, when: hasWindow, checked: { browser.settings.layout == .top }) {
+            MenuAction.item(.togglePlacement, when: hasWindow, checked: { browser.settings.layout == .top }) {
                 browser.settings.layout = browser.settings.layout == .top ? .sidebar : .top
             },
             .separator(),
-            ActionItem(.reload, when: hasTab) { tab?.reload() },
-            ActionItem(.hardReload, when: hasTab) { tab?.reload(fromOrigin: true) },
-            ActionItem(.stop, when: { tab?.isLoading == true }) { tab?.stop() },
+            MenuAction.item(.reload, when: hasTab) { tab?.reload() },
+            MenuAction.item(.hardReload, when: hasTab) { tab?.reload(fromOrigin: true) },
+            MenuAction.item(.stop, when: { tab?.isLoading == true }) { tab?.stop() },
             .separator(),
-            ActionItem(.reader, when: hasTab, checked: { tab?.reader != nil }) { tab?.toggleReader() },
-            ActionItem(.pictureInPicture, when: hasTab) { tab?.togglePictureInPicture() },
-            ActionItem(.assistant, when: hasTab, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
+            MenuAction.item(.reader, when: hasTab, checked: { tab?.reader != nil }) { tab?.toggleReader() },
+            MenuAction.item(.pictureInPicture, when: hasTab) { tab?.togglePictureInPicture() },
+            MenuAction.item(.assistant, when: hasTab, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
             .separator(),
-            ActionItem(.actualSize, when: hasTab) { tab?.setZoom(browser.settings.defaultZoom) },
-            ActionItem(.zoomIn, when: hasTab) { tab?.zoomIn() },
-            ActionItem(.zoomOut, when: hasTab) { tab?.zoomOut() },
+            MenuAction.item(.actualSize, when: hasTab) { tab?.setZoom(browser.settings.defaultZoom) },
+            MenuAction.item(.zoomIn, when: hasTab) { tab?.zoomIn() },
+            MenuAction.item(.zoomOut, when: hasTab) { tab?.zoomOut() },
             .separator(),
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
-            ActionItem(.inspector, when: { hasTab() && browser.settings.allowsInspector }) { tab?.showInspector() },
+            MenuAction.item(.inspector, when: { hasTab() && browser.settings.allowsInspector }) { tab?.showInspector() },
         ])
     }
 
     private static var history: NSMenu {
         menu("History", [
-            ActionItem(.back, when: { tab?.canGoBack == true }) { tab?.goBack() },
-            ActionItem(.forward, when: { tab?.canGoForward == true }) { tab?.goForward() },
+            MenuAction.item(.back, when: { tab?.canGoBack == true }) { tab?.goBack() },
+            MenuAction.item(.forward, when: { tab?.canGoForward == true }) { tab?.goForward() },
             .separator(),
-            ActionItem(.showHistory, when: hasWindow) { window?.toggleLibrary(.history) },
-            ActionItem("Clear Browsing Data…") { SettingsWindow.show(.privacy) },
+            MenuAction.item(.showHistory, when: hasWindow) { window?.toggleLibrary(.history) },
+            MenuAction.item("Clear Browsing Data…") { SettingsWindow.show(.privacy) },
         ])
     }
 
     private static var bookmarks: NSMenu {
         menu("Bookmarks", [
-            ActionItem(.bookmark, when: hasTab, checked: { tab?.isBookmarked == true }) { window?.toggleBookmark() },
-            ActionItem(.pin, when: { hasTab() && window?.isPrivate == false }, checked: { tab?.pinID != nil }) { window?.togglePin() },
+            MenuAction.item(.bookmark, when: hasTab, checked: { tab?.isBookmarked == true }) { window?.toggleBookmark() },
+            MenuAction.item(.pin, when: { hasTab() && window?.isPrivate == false }, checked: { tab?.pinID != nil }) { window?.togglePin() },
             .separator(),
-            ActionItem(.showBookmarks, when: hasWindow) { window?.toggleLibrary(.bookmarks) },
+            MenuAction.item(.showBookmarks, when: hasWindow) { window?.toggleLibrary(.bookmarks) },
         ])
     }
 
     private static var tabs: NSMenu {
         var items: [NSMenuItem] = [
-            ActionItem(.nextTab, when: hasWindow) { window?.selectNeighbor(1) },
-            ActionItem(.previousTab, when: hasWindow) { window?.selectNeighbor(-1) },
+            MenuAction.item(.nextTab, when: hasWindow) { window?.selectNeighbor(1) },
+            MenuAction.item(.previousTab, when: hasWindow) { window?.selectNeighbor(-1) },
             .separator(),
-            ActionItem(.split, when: { window?.canSplit == true }) { window?.splitWithNeighbor() },
-            ActionItem(.separateSplit, when: { (window?.visibleTabs.count ?? 0) > 1 }) { window?.separateSplit() },
+            MenuAction.item(.split, when: { window?.canSplit == true }) { window?.splitWithNeighbor() },
+            MenuAction.item(.separateSplit, when: { (window?.visibleTabs.count ?? 0) > 1 }) { window?.separateSplit() },
             .separator(),
-            ActionItem(.duplicateTab, when: hasTab) { window?.duplicateCurrent() },
-            ActionItem(.muteTab, when: hasTab, checked: { tab?.isMuted == true }) { tab?.isMuted.toggle() },
-            ActionItem(.sleepOthers, when: { (window?.tabs.count ?? 0) > 1 }) { window?.sleepOthers() },
-            ActionItem("Close Other Tabs", when: { (window?.spaceTabs.count ?? 0) > 1 }) { window?.closeOthers() },
+            MenuAction.item(.duplicateTab, when: hasTab) { window?.duplicateCurrent() },
+            MenuAction.item(.muteTab, when: hasTab, checked: { tab?.isMuted == true }) { tab?.isMuted.toggle() },
+            MenuAction.item(.sleepOthers, when: { (window?.tabs.count ?? 0) > 1 }) { window?.sleepOthers() },
+            MenuAction.item("Close Other Tabs", when: { (window?.spaceTabs.count ?? 0) > 1 }) { window?.closeOthers() },
             .separator(),
-            ActionItem(.nextSpace, when: { browser.spaces.count > 1 && hasWindow() }) { window?.stepSpace(1) },
-            ActionItem(.previousSpace, when: { browser.spaces.count > 1 && hasWindow() }) { window?.stepSpace(-1) },
-            ActionItem(.newSpace, when: { window?.isPrivate == false }) { window?.editingSpace = .init(space: nil) },
+            MenuAction.item(.nextSpace, when: { browser.spaces.count > 1 && hasWindow() }) { window?.stepSpace(1) },
+            MenuAction.item(.previousSpace, when: { browser.spaces.count > 1 && hasWindow() }) { window?.stepSpace(-1) },
+            MenuAction.item(.newSpace, when: { window?.isPrivate == false }) { window?.editingSpace = .init(space: nil) },
             .separator(),
         ]
         for number in 1...9 {
-            items.append(ActionItem(number == 9 ? "Last Tab" : "Tab \(number)", KeyCombo("\(number)"), when: hasWindow) {
+            items.append(MenuAction.item(number == 9 ? "Last Tab" : "Tab \(number)", KeyCombo("\(number)"), when: hasWindow) {
                 window?.selectTab(at: number == 9 ? nil : number - 1)
             })
         }
         for number in 1...9 {
-            let item = ActionItem("Space \(number)", KeyCombo("\(number)", .control), when: { browser.spaces.count >= number && hasWindow() }) {
+            let item = MenuAction.item("Space \(number)", KeyCombo("\(number)", .control), when: { browser.spaces.count >= number && hasWindow() }) {
                 window?.selectSpace(at: number - 1)
             }
             item.isHidden = true
@@ -222,7 +226,7 @@ enum MainMenu {
             system("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             system("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
-            ActionItem(.showDownloads, when: hasWindow) { window?.toggleLibrary(.downloads) },
+            MenuAction.item(.showDownloads, when: hasWindow) { window?.toggleLibrary(.downloads) },
             .separator(),
             system("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
@@ -232,8 +236,8 @@ enum MainMenu {
 
     private static var help: NSMenu {
         let result = menu("Help", [
-            ActionItem("Keyboard Shortcuts") { SettingsWindow.show(.shortcuts) },
-            ActionItem("Pontil on GitHub") { anyWindow().open(Links.repository, in: .newTab) },
+            MenuAction.item("Keyboard Shortcuts") { SettingsWindow.show(.shortcuts) },
+            MenuAction.item("Pontil on GitHub") { anyWindow().open(Links.repository, in: .newTab) },
         ])
         NSApp.helpMenu = result
         return result

@@ -348,7 +348,7 @@ import WebKit
         func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
         let items = all(try #require(NSApp.mainMenu))
         for command in Command.allCases {
-            #expect(items.filter { $0 is ActionItem && $0.title == command.title }.count == 1, "\(command.title)")
+            #expect(items.filter { $0.target is MenuAction && $0.title == command.title }.count == 1, "\(command.title)")
         }
         var seen: [String: String] = [:]
         for item in items where !item.keyEquivalent.isEmpty {

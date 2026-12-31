@@ -197,7 +197,7 @@ final class CommandBarModel {
             menu.update()
             for (index, item) in menu.items.enumerated() {
                 if let inner = item.submenu, search(inner) { return true }
-                if item is ActionItem, item.title == command.title, item.isEnabled {
+                if item.target is MenuAction, item.title == command.title, item.isEnabled {
                     menu.performActionForItem(at: index)
                     return true
                 }

@@ -131,16 +131,16 @@ final class PontilWebView: WKWebView {
 
         if let item = find("OpenLinkInNewWindow"), let link {
             let index = menu.index(of: item)
-            menu.insertItem(ActionItem("Open Link in Split") { window.open(link, in: .split, after: tab) }, at: index + 1)
-            menu.insertItem(ActionItem("Peek at Link") { window.open(link, in: .peek) }, at: index + 2)
-            menu.insertItem(ActionItem("Open Link in Private Window") { Browser.shared.openWindow(isPrivate: true).open(link, in: .newTab) }, at: index + 3)
+            menu.insertItem(MenuAction.item("Open Link in Split") { window.open(link, in: .split, after: tab) }, at: index + 1)
+            menu.insertItem(MenuAction.item("Peek at Link") { window.open(link, in: .peek) }, at: index + 2)
+            menu.insertItem(MenuAction.item("Open Link in Private Window") { Browser.shared.openWindow(isPrivate: true).open(link, in: .newTab) }, at: index + 3)
         }
         if let item = find("SearchWeb") {
             // The stock item always leaves for Safari. Search here instead, with the chosen engine.
             let index = menu.index(of: item)
             menu.removeItem(item)
             let engine = Browser.shared.settings.searchEngine
-            menu.insertItem(ActionItem(engine == .custom ? "Search the Web" : "Search with \(engine.name)") {
+            menu.insertItem(MenuAction.item(engine == .custom ? "Search the Web" : "Search with \(engine.name)") {
                 Task {
                     let text = await tab.selectedText()
                     if !text.isEmpty { window.open(Browser.shared.settings.searchURL(for: text), in: .newTab, after: tab) }

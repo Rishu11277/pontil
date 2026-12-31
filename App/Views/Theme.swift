@@ -54,9 +54,9 @@ struct QuietButtonStyle: ButtonStyle {
     var size: CGFloat = 28
     var isActive = false
 
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration, size: size, isActive: isActive) }
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, size: size, isActive: isActive) }
 
-    private struct Body: View {
+    private struct Face: View {
         let configuration: Configuration
         let size: CGFloat
         let isActive: Bool

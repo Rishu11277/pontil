@@ -94,8 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(ActionItem("New Window") { [browser] in browser.openWindow() })
-        menu.addItem(ActionItem("New Private Window") { [browser] in browser.openWindow(isPrivate: true) })
+        menu.addItem(MenuAction.item("New Window") { [browser] in browser.openWindow() })
+        menu.addItem(MenuAction.item("New Private Window") { [browser] in browser.openWindow(isPrivate: true) })
         return menu
     }
 

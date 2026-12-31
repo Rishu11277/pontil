@@ -8,10 +8,12 @@ nonisolated struct Safe: Codable, Sendable {
     var localKey: Data
     var account: Account?
 
-    private static let item: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: Demo.dataFolder == nil ? "app.pontil.safe" : "app.pontil.safe.test",
-        kSecAttrAccount: "Pontil",
-    ]
+    private static var item: [CFString: Any] {
+        [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: Demo.dataFolder == nil ? "app.pontil.safe" : "app.pontil.safe.test",
+            kSecAttrAccount: "Pontil",
+        ]
+    }
 
     /// Opens the safe, or makes a new one if there has never been one. If macOS refuses access this throws, so an
     /// existing key is never replaced by accident.
