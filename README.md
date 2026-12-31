@@ -12,7 +12,7 @@
 
 </div>
 
-Pontil is written in Swift 6 with AppKit and SwiftUI, and draws pages with the WebKit engine that ships in macOS. There is no Electron and no bundled browser, so the whole app is about 10 MB.
+Pontil is written in Swift 6 with AppKit and SwiftUI, and draws pages with the WebKit engine that ships in macOS. There is no Electron and no bundled browser, so the whole app is under 10 MB.
 
 A pontil is the rod that holds a piece of glass while it is being shaped.
 

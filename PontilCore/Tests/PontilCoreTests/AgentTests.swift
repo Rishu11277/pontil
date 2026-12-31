@@ -102,8 +102,17 @@ struct AgentTests {
         #expect(AgentRules.searchWords("Please look up train times to Duluth") == "train times to Duluth")
         #expect(AgentRules.searchWords("Can you search for glass schools") == "glass schools")
         #expect(AgentRules.searchWords("Search the web for glass schools") == "glass schools")
+        #expect(AgentRules.searchWords("Find out who won the last race") == "who won the last race")
         #expect(AgentRules.searchWords("Who won the last race?") == "Who won the last race?")
         #expect(Passages.shared("The recipe needs flour", "Flour and recipes for bread") == 2)
+    }
+
+    @Test func leavesNoPlaceholders() {
+        #expect(Letter.withoutPlaceholders("Dear [Name],\n\nSpain won. Thank you for asking.\n\nBest regards,\n[Your Name]", sender: "Ada Lovelace")
+            == "Hello,\n\nSpain won. Thank you for asking.\n\nBest regards,\nAda Lovelace")
+        #expect(Letter.withoutPlaceholders("Hi Maya,\n\nSee you at [time] on Friday.\n\nAda", sender: "Ada") == "Hi Maya,\n\nSee you at on Friday.\n\nAda")
+        #expect(Letter.withoutPlaceholders("Thanks, [Your Name]", sender: "") == "Thanks,")
+        #expect(Letter.withoutPlaceholders("Hello,\nthe list [1, 2] is done.", sender: "Ada") == "Hello,\nthe list [1, 2] is done.")
     }
 
     @Test func tidiesPlans() {

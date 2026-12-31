@@ -18,6 +18,21 @@ public struct Letter: Sendable, Equatable {
         return text.matches(of: /[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/).map { String($0.0) }.filter { seen.insert($0.lowercased()).inserted }
     }
 
+    /// Takes out placeholders such as “[Name]”, which small models leave in even when told not to.
+    public static func withoutPlaceholders(_ body: String, sender: String) -> String {
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init), filled = lines.indices.filter { !lines[$0].allSatisfy(\.isWhitespace) }
+        let end = filled.suffix(3), start = filled.first
+        let result = lines.enumerated().compactMap { index, line -> String? in
+            guard line.contains("[") else { return line }
+            // The sender's own name stands at the end.
+            let isSender = end.contains(index) && !sender.isEmpty && line.localizedCaseInsensitiveContains("name")
+            if index == start, line.firstMatch(of: /^\s*(?:dear|hi|hello|hey)\b[^\[]*\[[^\]]*\]\s*[,!.:]?\s*$/.ignoresCase()) != nil { return "Hello," }
+            if line.wholeMatch(of: /\s*\[[A-Za-z][^\]]{0,40}\]\s*[,.]?\s*/) != nil { return isSender ? sender : nil }
+            return line.replacing(/\s?\[[A-Za-z][^\]]{0,40}\]/, with: isSender && index == filled.last ? " " + sender : "")
+        }
+        return result.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func isOutlook(_ request: String) -> Bool {
         request.firstMatch(of: /\b(?:outlook|hotmail|office\s?365)\b/.ignoresCase()) != nil && request.firstMatch(of: /\bgmail\b/.ignoresCase()) == nil
     }

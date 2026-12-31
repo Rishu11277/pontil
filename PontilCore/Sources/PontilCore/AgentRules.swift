@@ -176,7 +176,7 @@ public enum AgentRules {
 
     /// The words to search for, without “please look up” in front.
     public static func searchWords(_ request: String) -> String {
-        let polite = /^\s*(?:(?:please|can\syou|could\syou|would\syou|hey|hi)[\s,]+)*(?:(?:search|look)\s(?:the\sweb\s|online\s)?(?:up|for)\s|google\s|find\sme\s|tell\sme\s)?/
+        let polite = /^\s*(?:(?:please|can\syou|could\syou|would\syou|hey|hi)[\s,]+)*(?:(?:search|look)\s(?:the\sweb\s|online\s)?(?:up|for)\s|google\s|find\s(?:me|out)\s|tell\sme\s)?/
         return line(request.replacing(polite.ignoresCase(), with: "", maxReplacements: 1), limit: 180)
     }
 
