@@ -532,7 +532,8 @@ import WebKit
         browser.add([bookmark])
         try await until("everything is sent") {
             await browser.sync.syncNow()
-            return browser.sync.phase == .idle && (try? await browser.database.hasPendingChanges()) == false
+            let isPending = (try? await browser.database.hasPendingChanges()) ?? true
+            return browser.sync.phase == .idle && !isPending
         }
 
         let account = try await Account.signIn(server: server, username: username, password: password)
