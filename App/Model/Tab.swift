@@ -338,11 +338,10 @@ final class Tab: NSObject, Identifiable {
             icon = nil
             return
         }
-        icon = Browser.shared.icons.cached(url.displayHost)
+        icon = Browser.shared.icons.cached(url)
         if icon == nil, !isPrivate {
-            let host = url.displayHost
             Task {
-                if let stored = await Browser.shared.icons.stored(host), self.url?.displayHost == host { icon = stored }
+                if let stored = await Browser.shared.icons.stored(url), self.url?.displayHost == url.displayHost { icon = stored }
             }
         }
     }

@@ -21,4 +21,4 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 folder = pathlib.Path(__file__).parent / "Site"
-http.server.ThreadingHTTPServer(("", 8080), functools.partial(Handler, directory=folder)).serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1", 8080), functools.partial(Handler, directory=folder)).serve_forever()

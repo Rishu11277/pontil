@@ -693,8 +693,7 @@ import WebKit
                 let raw = try #require(plain.cgEvent)
                 raw.setIntegerValueField(.mouseEventButtonNumber, value: 2)
                 let event = try #require(NSEvent(cgEvent: raw))
-                if y == 100 { print("PERF middle \(plain.buttonNumber) \(event.buttonNumber) \(event.window === host) \(event.locationInWindow) \(plain.locationInWindow)") }
-                NSApp.postEvent(event.window === host ? event : plain, atStart: false)
+                NSApp.postEvent(event, atStart: false)
             }
             try await Task.sleep(for: .milliseconds(120))
         }
@@ -709,6 +708,21 @@ import WebKit
         try await until("the sheet opens") { host.attachedSheet?.preventsApplicationTerminationWhenModal == false }
         window.editingSpace = nil
         try await until("the sheet closes") { host.attachedSheet == nil }
+    }
+
+    @Test func appsOnOneSiteKeepTheirOwnIcons() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        for (name, title) in [("basic.html", "Basic"), ("mail.html", "Mail"), ("music.html", "Music")] {
+            let tab = window.open(page(name), in: .newTab)
+            try await loaded(tab, title)
+            if name != "basic.html" { try await until("the icon of \(name) arrives") { browser.icons.cached(page(name)) != nil } }
+        }
+        try await until("each keeps its own") {
+            let mail = await browser.icons.stored(page("mail.html"))?.tiffRepresentation
+            let music = await browser.icons.stored(page("music.html"))?.tiffRepresentation
+            return mail != nil && music != nil && mail != music
+        }
     }
 
     @Test func closedWindowsComeBack() async throws {

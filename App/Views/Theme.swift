@@ -111,15 +111,15 @@ struct AddressIcon: View {
     @State private var image: NSImage?
 
     private struct Lookup: Equatable {
-        var host: String
+        var key: String
         var revision: Int
     }
 
     var body: some View {
         // Once an icon is found, later arrivals for other sites no longer matter.
         SiteIcon(image: image, title: title ?? url.displayHost, size: size)
-            .task(id: Lookup(host: url.displayHost, revision: image == nil ? browser.icons.revision : -1)) {
-                image = await browser.icons.stored(url.displayHost) ?? image
+            .task(id: Lookup(key: browser.icons.key(for: url), revision: image == nil ? browser.icons.revision : -1)) {
+                image = await browser.icons.stored(url) ?? image
             }
     }
 }

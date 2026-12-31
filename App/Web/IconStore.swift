@@ -7,6 +7,8 @@ import Observation
 final class IconStore {
     /// Counts up when an icon arrives, so views that had none look again.
     private(set) var revision = 0
+    /// The names of the icons on disk, so looking for a missing one costs nothing.
+    private var files: Set<String>
     @ObservationIgnored private let memory = NSCache<NSString, NSImage>()
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let session: URLSession
@@ -14,6 +16,7 @@ final class IconStore {
     init(folder: URL) {
         self.folder = folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        files = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 12
@@ -21,33 +24,57 @@ final class IconStore {
         memory.countLimit = 400
     }
 
-    func cached(_ host: String) -> NSImage? { memory.object(forKey: host as NSString) }
+    /// Some sites hold several apps with icons of their own, such as docs.google.com/document and /spreadsheets.
+    /// Those are kept by the first part of the path. Every other page shares its site's icon.
+    func key(for page: URL) -> String {
+        if let section = section(of: page), files.contains(name(section)) { return section }
+        return page.displayHost
+    }
 
-    func stored(_ host: String) async -> NSImage? {
-        if let image = cached(host) { return image }
-        guard let data = await Self.read(file(for: host)), let image = NSImage(data: data) else { return nil }
-        memory.setObject(image, forKey: host as NSString)
+    private func section(of page: URL) -> String? {
+        page.pathComponents.first { $0 != "/" }.map { page.displayHost + "/" + $0 }
+    }
+
+    func cached(_ page: URL) -> NSImage? { memory.object(forKey: key(for: page) as NSString) }
+
+    func stored(_ page: URL) async -> NSImage? {
+        if let image = cached(page) { return image }
+        let key = key(for: page)
+        guard files.contains(name(key)), let data = await Self.read(file(for: key)), let image = NSImage(data: data) else { return nil }
+        memory.setObject(image, forKey: key as NSString)
         return image
     }
 
     func fetch(_ candidates: [URL], for page: URL, remember: Bool) async -> NSImage? {
-        let host = page.displayHost
         var urls = candidates
         if let fallback = URL(string: "/favicon.ico", relativeTo: page)?.absoluteURL { urls.append(fallback) }
         for url in urls {
             guard let data = await load(url), let small = await Self.shrink(data), let image = NSImage(data: small) else { continue }
-            if remember {
-                if cached(host) == nil { revision += 1 }
-                memory.setObject(image, forKey: host as NSString)
-                await Self.write(small, to: file(for: host))
-            }
+            if remember { await keep(image, small, for: page) }
             return image
         }
         return nil
     }
 
+    private func keep(_ image: NSImage, _ data: Data, for page: URL) async {
+        let host = page.displayHost, section = section(of: page)
+        let shared = files.contains(name(host)) ? await Self.read(file(for: host)) : nil
+        // A site's front page decides its icon. Until that is seen, the first page does.
+        let key = section == nil || shared == nil || shared == data ? host : section!
+        memory.setObject(image, forKey: key as NSString)
+        if key == host, let section, files.remove(name(section)) != nil {
+            memory.removeObject(forKey: section as NSString)
+            try? FileManager.default.removeItem(at: file(for: section))
+        }
+        guard key != host || shared != data else { return }
+        await Self.write(data, to: file(for: key))
+        files.insert(name(key))
+        revision += 1
+    }
+
     func clear() {
         memory.removeAllObjects()
+        files = []
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -60,10 +87,10 @@ final class IconStore {
         return data
     }
 
-    private func file(for host: String) -> URL {
-        let name = SHA256.hash(data: Data(host.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-        return folder.appending(path: name + ".png")
+    private func name(_ key: String) -> String {
+        SHA256.hash(data: Data(key.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() + ".png"
     }
+    private func file(for key: String) -> URL { folder.appending(path: name(key)) }
 
     /// Redraws any format, including SVG and ICO, as one small PNG.
     @concurrent
