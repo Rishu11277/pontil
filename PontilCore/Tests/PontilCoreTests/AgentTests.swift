@@ -80,4 +80,21 @@ struct AgentTests {
     @Test func answersHoldNoLinksOfTheModel() {
         #expect(AgentRules.withoutLinks("See [this](https://evil.example/?q=secret) ![x](https://evil.example/a.png) or https://evil.example/abc now") == "See this x or evil.example now")
     }
+
+    @Test func keepsThePassagesThatMatter() {
+        let filler = (0..<300).map { "Paragraph \($0) talks about the weather, the garden and other small things of the day." }
+        let page = (["All about glass."] + filler[..<250] + ["The furnace in Murano runs at 1,100 degrees all night."] + filler[250...]).joined(separator: "\n")
+        let short = Passages.matching("How hot is the furnace?", in: page, tokens: 600)
+        #expect(short.hasPrefix("All about glass.") && short.contains("1,100 degrees"))
+        #expect(Passages.tokens(short) <= 700)
+        #expect(Passages.matching("anything", in: "Short page.", tokens: 600) == "Short page.")
+        let parts = Passages.split(page, tokens: 200)
+        #expect(parts.allSatisfy { Passages.tokens($0) <= 200 } && parts.joined(separator: "\n") == page)
+    }
+
+    @Test func countsDenseLanguages() {
+        #expect(Passages.tokens(String(repeating: "玻", count: 300)) >= 300)
+        #expect(Passages.tokens(String(repeating: "a", count: 300)) == 100)
+        #expect(Passages.split(String(repeating: "玻", count: 1_000), tokens: 100).allSatisfy { Passages.tokens($0) <= 101 })
+    }
 }
