@@ -66,8 +66,6 @@ private struct SignIn: View {
     @State private var password = ""
     @State private var repeated = ""
     @State private var recoveryKey = ""
-    @State private var server = Links.syncServer.absoluteString
-    @State private var invite = ""
     @State private var problem: String?
     @State private var isWorking = false
 
@@ -82,10 +80,10 @@ private struct SignIn: View {
                     Segments("Mode", $mode, Mode.allCases) { $0.rawValue }
                 }
                 .padding(.vertical, 6)
-                SettingRow("Username") { TextField("Username", text: $username).textContentType(.username).field().frame(width: 256) }
-                if mode == .recover { SettingRow("Recovery key") { TextField("Recovery key", text: $recoveryKey).field().frame(width: 256) } }
-                SettingRow(mode == .recover ? "New password" : "Password") { SecureField("Password", text: $password).textContentType(mode == .signIn ? .password : .newPassword).field().frame(width: 256) }
-                if mode != .signIn { SettingRow("Repeat password") { SecureField("Repeat password", text: $repeated).field().frame(width: 256) } }
+                SettingRow("Username") { TextField("", text: $username).textContentType(.username).accessibilityLabel("Username").field().frame(width: 256) }
+                if mode == .recover { SettingRow("Recovery key") { TextField("", text: $recoveryKey).accessibilityLabel("Recovery key").field().frame(width: 256) } }
+                SettingRow(mode == .recover ? "New password" : "Password") { SecureField("", text: $password).textContentType(mode == .signIn ? .password : .newPassword).accessibilityLabel("Password").field().frame(width: 256) }
+                if mode != .signIn { SettingRow("Repeat password") { SecureField("", text: $repeated).accessibilityLabel("Repeat password").field().frame(width: 256) } }
                 HStack(spacing: Theme.margin) {
                     if let text = problem ?? (username.isEmpty && password.isEmpty ? nil : hint) {
                         Text(text).font(Theme.small).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Careful())).fixedSize(horizontal: false, vertical: true)
@@ -94,11 +92,6 @@ private struct SignIn: View {
                     if isWorking { ProgressView().controlSize(.small) }
                     Button(mode == .recover ? "Set New Password" : mode.rawValue, action: run).buttonStyle(.main).keyboardShortcut(.defaultAction).disabled(isWorking || hint != nil)
                 }
-            }
-            Section("Server") {
-                SettingRow("Address") { TextField("Address", text: $server).field().frame(width: 256) }
-                if mode == .create { SettingRow("Invite code", "Only if the server asks for one") { TextField("Invite code", text: $invite).field().frame(width: 256) } }
-                if server != Links.syncServer.absoluteString { SettingRow("Use the Pontil server") { Button("Use It") { server = Links.syncServer.absoluteString }.buttonStyle(.standard) } }
             }
         }
         .onChange(of: mode) { problem = nil }
@@ -113,13 +106,13 @@ private struct SignIn: View {
     }
 
     private func run() {
-        guard let address = URL(string: server.trimmingCharacters(in: .whitespaces)), address.host() != nil else { return problem = "That server address doesn't work." }
+        let address = Links.syncServer
         problem = nil
         isWorking = true
         Task {
             do {
                 switch mode {
-                case .create: created(try await browser.sync.create(username: username, password: password, server: address, invite: invite.isEmpty ? nil : invite))
+                case .create: created(try await browser.sync.create(username: username, password: password, server: address, invite: nil))
                 case .signIn: try await browser.sync.signIn(username: username, password: password, server: address)
                 case .recover: try await browser.sync.recover(username: username, recoveryKey: recoveryKey, newPassword: password, server: address)
                 }
@@ -168,7 +161,7 @@ private struct SignedIn: View {
                 SettingRow("Password", "Your other Macs will need the new one") { Button("Change…") { dialog = .change }.buttonStyle(.standard) }
                 SettingRow("Sign out", "Everything stays on this Mac") { Button("Sign Out") { Task { await sync.signOut() } }.buttonStyle(.standard) }
                 SettingRow("Delete account", "Erases your data from the server for good") { Button("Delete…") { dialog = .delete }.buttonStyle(.careful) }
-            } header: { Text("Account") } footer: { Text("Server: \(account.server.host() ?? "")") }
+            } header: { Text("Account") }
         }
         .sheet(item: $dialog) { which in
             VStack(alignment: .leading, spacing: 16) {

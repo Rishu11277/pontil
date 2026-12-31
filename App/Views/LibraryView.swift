@@ -102,9 +102,7 @@ private struct HistoryList: View {
     var body: some View {
         Group {
             if entries?.isEmpty == true {
-                ContentUnavailableView(
-                    query.isEmpty ? "No history yet" : "No matches", systemImage: "clock",
-                    description: Text(query.isEmpty ? "Pages you visit appear here." : "Try fewer or different words."))
+                Notice(symbol: "clock", title: query.isEmpty ? "No history yet" : "No matches", text: query.isEmpty ? "Pages you visit appear here." : "Try fewer or different words.")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
@@ -163,9 +161,9 @@ private struct BookmarkList: View {
 
     var body: some View {
         if folders.isEmpty {
-            ContentUnavailableView(
-                query.isEmpty ? "No bookmarks yet" : "No matches", systemImage: "bookmark",
-                description: Text(query.isEmpty ? "Press \(Command.bookmark.combo?.symbols ?? "⌘D") on a page you want to keep." : "Try fewer or different words."))
+            Notice(
+                symbol: "bookmark", title: query.isEmpty ? "No bookmarks yet" : "No matches",
+                text: query.isEmpty ? "Press \(Command.bookmark.combo?.symbols ?? "⌘D") on a page you want to keep." : "Try fewer or different words.")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -189,9 +187,9 @@ private struct MacList: View {
 
     var body: some View {
         if browser.otherMacs.isEmpty {
-            ContentUnavailableView(
-                "No other Macs", systemImage: "laptopcomputer.and.arrow.down",
-                description: Text(browser.sync.account == nil ? "Sign in under Settings › Account and Sync to see tabs from your other Macs." : "Open Pontil on another Mac and sign in with the same account."))
+            Notice(
+                symbol: "laptopcomputer", title: "No other Macs",
+                text: browser.sync.account == nil ? "Sign in under Settings › Account and Sync to see tabs from your other Macs." : "Open Pontil on another Mac and sign in with the same account.")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -215,7 +213,7 @@ private struct DownloadList: View {
     var body: some View {
         let items = browser.downloads.items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
         if items.isEmpty {
-            ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Files you download in this session appear here."))
+            Notice(symbol: "arrow.down.circle", title: "No downloads", text: "Files you download in this session appear here.")
         } else {
             ScrollView {
                 LazyVStack(spacing: 4) {

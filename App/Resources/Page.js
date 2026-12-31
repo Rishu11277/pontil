@@ -110,6 +110,12 @@
       const copy = document.cloneNode(true);
       const result = new Readability(copy, { charThreshold: 300 }).parse();
       if (!result?.content) return null;
+      if (result.byline) {
+        // Pontil shows the author above the article, so the same line inside it goes.
+        const body = new DOMParser().parseFromString(result.content, "text/html").body, author = result.byline.toLowerCase();
+        const line = [...body.querySelectorAll("p, address, div")].slice(0, 6).find((node) => node.children.length < 4 && node.textContent.length < 160 && /^(by\b|\S)/i.test(node.textContent.trim()) && node.textContent.toLowerCase().includes(author) && !/[.!?]\s*$/.test(node.textContent.trim()));
+        if (line) { line.remove(); result.content = body.innerHTML; }
+      }
       return {
         title: result.title ?? document.title, byline: result.byline ?? "", site: result.siteName ?? "",
         content: result.content, language: result.lang ?? document.documentElement.lang ?? "", direction: result.dir ?? "",

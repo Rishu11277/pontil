@@ -6,8 +6,17 @@ enum DemoScene {
     static func runIfRequested() {
         #if DEBUG
             guard let scene = Demo.scene, let window = Browser.shared.windows.first else { return }
-            if scene == "web" {
+            if scene == "web" || scene == "shield" {
                 window.open(URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"]!)!, in: .newTab)
+                if scene == "shield" {
+                    Task {
+                        // Long enough for the full lists to arrive and the page to load again with them.
+                        try? await Task.sleep(for: .seconds(28))
+                        window.currentTab?.reload()
+                        try? await Task.sleep(for: .seconds(12))
+                        window.openPanel = .shield
+                    }
+                }
                 return
             }
             let site = URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"] ?? "http://localhost:8080")!
@@ -39,6 +48,9 @@ enum DemoScene {
                 case "importing": SettingsWindow.show(.importing)
                 case "privacy": SettingsWindow.show(.privacy)
                 case "blocking": SettingsWindow.show(.blocking)
+                case "controls":
+                    window.selectTab(at: 0)
+                    window.openPanel = .controls
                 case "pick":
                     window.selectTab(at: 0)
                     try? await Task.sleep(for: .seconds(1))

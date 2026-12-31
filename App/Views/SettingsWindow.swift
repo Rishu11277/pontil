@@ -118,6 +118,8 @@ enum SettingsWindow {
             window = new
         }
         window?.makeKeyAndOrderFront(nil)
+        // The search field waits for a click instead of blinking at once.
+        window?.makeFirstResponder(nil)
         NSApp.activate()
     }
 }
@@ -303,7 +305,7 @@ private struct AppearanceSettings: View {
                 SettingRow("Spacing") { Segments("Spacing", $browser.settings.density, [.compact: "Compact", .regular: "Regular", .roomy: "Roomy"]) }
             }
             Section("Color and shape") {
-                SettingRow("Appearance") { Segments("Appearance", $browser.settings.theme, [.system: "Match macOS", .light: "Light", .dark: "Dark"]) }
+                SettingRow("Theme") { Segments("Appearance", $browser.settings.theme, [.system: "Match macOS", .light: "Light", .dark: "Dark"]) }
                 SettingRow("Background", "How much of your desktop shows through") { Segments("Background", $browser.settings.glass, [.frosted: "Calm", .clear: "Clear"]) }
                 SliderRow(title: "Space color", detail: "Washes the window in the Space's color", value: $browser.settings.tintStrength, low: "None", high: "Strong")
                 SliderRow(title: "Corners", value: $browser.settings.roundness, low: "Square", high: "Round")
@@ -570,7 +572,7 @@ private struct BlockingSettings: View {
                     if let problem = blocker.ownProblems.first { Text("Pontil can't use this rule: \(problem)").font(Theme.small).foregroundStyle(Careful()).lineLimit(2) }
                 }
             } header: { Text("Your own rules") } footer: {
-                Text("One per line, in uBlock Origin's format, such as example.com##.banner. To hide something without typing, choose “Hide something on this page” next to the address.")
+                Text("One per line, in uBlock Origin's format, such as example.com##.banner. To hide something without typing, click the shield next to the address.")
             }
         }
     }

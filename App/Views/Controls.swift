@@ -354,6 +354,32 @@ struct AmountRow: View {
     }
 }
 
+/// A message in the middle of an empty place: what is going on, and what to do about it.
+struct Notice<Actions: View>: View {
+    let symbol: String
+    var color = Palette.gray
+    let title: String
+    let text: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ColorTile(symbol: symbol, color: color, size: 48)
+            VStack(spacing: 8) {
+                Text(title).font(Theme.title)
+                if !text.isEmpty { Text(text).foregroundStyle(.secondary) }
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: 420)
+            HStack(spacing: Theme.margin) { actions }.padding(.top, 8)
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension Notice where Actions == EmptyView {
+    init(symbol: String, color: Color = Palette.gray, title: String, text: String) { self.init(symbol: symbol, color: color, title: title, text: text) { EmptyView() } }
+}
+
 /// A white symbol on a colored tile.
 struct ColorTile: View {
     let symbol: String

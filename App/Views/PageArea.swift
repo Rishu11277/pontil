@@ -139,35 +139,28 @@ struct FailureView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            ColorTile(symbol: content.symbol, color: failure.kind == .blocked ? Palette.rose : Palette.gray, size: 48)
-            Text(content.title).font(Theme.title).multilineTextAlignment(.center)
-            Text(content.advice).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-            HStack(spacing: Theme.margin) {
-                if failure.kind == .blocked {
-                    Button(tab.canGoBack ? "Go Back" : "Close Tab") { tab.canGoBack ? tab.goBack() : tab.window?.close(tab) }.buttonStyle(.main).keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
-                    if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
-                }
-                if failure.kind == .blocked, let host = failure.url?.host() {
-                    Button("Visit Anyway") {
-                        PageCoordinator.acceptStop(for: host)
-                        tab.reload()
-                    }
-                    .buttonStyle(.careful)
-                }
-                if failure.kind == .certificate, let host = failure.url?.host(), PageCoordinator.canAccept(host) {
-                    Button("Visit Anyway") {
-                        PageCoordinator.acceptCertificate(for: host)
-                        tab.reload()
-                    }
-                    .buttonStyle(.careful)
-                }
+        Notice(symbol: content.symbol, color: failure.kind == .blocked ? Palette.rose : Palette.gray, title: content.title, text: content.advice) {
+            if failure.kind == .blocked {
+                Button(tab.canGoBack ? "Go Back" : "Close Tab") { tab.canGoBack ? tab.goBack() : tab.window?.close(tab) }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+            } else {
+                Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+                if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
             }
-            .padding(.top, 8)
+            if failure.kind == .blocked, let host = failure.url?.host() {
+                Button("Visit Anyway") {
+                    PageCoordinator.acceptStop(for: host)
+                    tab.reload()
+                }
+                .buttonStyle(.careful)
+            }
+            if failure.kind == .certificate, let host = failure.url?.host(), PageCoordinator.canAccept(host) {
+                Button("Visit Anyway") {
+                    PageCoordinator.acceptCertificate(for: host)
+                    tab.reload()
+                }
+                .buttonStyle(.careful)
+            }
         }
-        .padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

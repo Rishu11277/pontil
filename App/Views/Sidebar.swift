@@ -75,7 +75,6 @@ private struct ResizeHandle: View {
 /// The current address. Click to edit it, or point at it for the page's controls.
 struct AddressField: View {
     let window: WindowModel
-    @State private var showsControls = false
     @State private var isHovered = false
 
     var body: some View {
@@ -102,15 +101,23 @@ struct AddressField: View {
 
             if let tab, tab.url != nil {
                 HStack(spacing: 0) {
-                    if tab.isReadable, tab.reader == nil {
-                        Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
+                    HStack(spacing: 0) {
+                        if tab.isReadable, tab.reader == nil {
+                            Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
+                        }
+                        Button("Page Controls", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
+                            .help("Zoom, sharing and more")
+                            .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
                     }
-                    Button("Page Controls", systemImage: "slider.horizontal.3") { showsControls.toggle() }
-                        .help("Blocking, zoom, sharing and more")
-                        .popover(isPresented: $showsControls, arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
+                    .opacity(isHovered || window.openPanel == .controls ? 1 : 0).animation(Theme.quick, value: isHovered)
+                    if tab.url?.isWeb == true {
+                        let isBlocking = tab.isBlocking(on: tab.url)
+                        Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }
+                            .help(isBlocking ? "\(tab.blockedCount) blocked on this page" : "Ads and trackers are allowed here")
+                            .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab) }
+                    }
                 }
-                .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 6)
-                .opacity(isHovered || showsControls ? 1 : 0).animation(Theme.quick, value: isHovered)
+                .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
             }
         }
         .frame(height: Theme.control).rowBackground(isChosen: true)
@@ -119,6 +126,10 @@ struct AddressField: View {
         }
         .clipShape(.rect(cornerRadius: Theme.controlRadius))
         .onHover { isHovered = $0 }
+    }
+
+    private func shows(_ panel: WindowModel.Panel) -> Binding<Bool> {
+        Binding(get: { window.openPanel == panel }, set: { if !$0, window.openPanel == panel { window.openPanel = nil } })
     }
 
     private func symbol(for tab: Tab) -> String {

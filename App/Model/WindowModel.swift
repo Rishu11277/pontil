@@ -63,6 +63,10 @@ final class WindowModel: NSObject, Identifiable {
         var text = ""
         var found = true
     }
+    /// The panel that hangs from the address field.
+    enum Panel { case controls, shield }
+    var openPanel: Panel?
+
     struct Toast: Equatable, Identifiable {
         let id = UUID()
         var symbol: String

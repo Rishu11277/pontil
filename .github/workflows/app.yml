@@ -1,7 +1,7 @@
 name: App
 on:
   push:
-    branches: [main]
+    branches: [main, filters]
     paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml", ".github/focus"]
 permissions:
   contents: write
@@ -69,9 +69,11 @@ jobs:
             [ "$1" = plain ] && ps -o rss=,%cpu= -p $(pgrep -x Pontil | head -1) | awk '{print "PERF idle " $1/1024 " MB, " $2 "% CPU"}'
             pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
           }
-          for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages blocking privacy passwords pick extensions importing account shortcuts failure welcome; do
+          for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages blocking privacy passwords pick extensions importing account shortcuts failure welcome controls; do
             shoot $scene $scene $PONTIL_SITE 8
           done
+          shoot web-shield shield https://www.theguardian.com/international 46
+          shoot web-news shield https://www.speedtest.net/ 46
           shoot web-wikipedia web https://en.wikipedia.org/wiki/Glassblowing 12
           shoot web-brave web "https://search.brave.com/search?q=glassblowing" 14
           shoot web-youtube web https://www.youtube.com/ 15

@@ -26,7 +26,7 @@ struct FindBar: View {
     }
 }
 
-/// Blocking, zoom, sharing and extensions for the page in front.
+/// Zoom, sharing and extensions for the page in front.
 struct PageControls: View {
     let window: WindowModel
     @Bindable var tab: Tab
@@ -41,12 +41,6 @@ struct PageControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tab.host).font(Theme.heading).lineLimit(1)
                     Text(connection).font(Theme.small).foregroundStyle(.secondary)
-                }
-            }
-            if tab.url?.isWeb == true {
-                BlockingCard(tab: tab) {
-                    dismiss()
-                    Task { tab.startPicking() }
                 }
             }
             AmountRow(title: "Zoom", amount: Double(tab.zoom).formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
@@ -106,69 +100,71 @@ struct PageControls: View {
 }
 
 /// What the ad blocker did on this page, and its switch for this site.
-private struct BlockingCard: View {
+struct ShieldPanel: View {
+    let window: WindowModel
     let tab: Tab
-    let pick: () -> Void
     @Environment(Browser.self) private var browser
-    @State private var isOpen = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let isOn = tab.isBlockingAllowed && browser.settings.blocksAds, count = tab.blockedCount
-        VStack(spacing: 0) {
-            SettingRow("Block ads and trackers", state) {
-                Toggle("Block ads and trackers", isOn: Binding(get: { isOn }, set: { _ in tab.toggleBlockingForSite() })).labelsHidden().toggleStyle(.switch)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: Theme.inset) {
+                ColorTile(symbol: isOn ? "shield" : "shield.slash", color: isOn ? Palette.green : Palette.gray, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title(isOn, count)).font(Theme.heading).contentTransition(.numericText())
+                    Text(browser.settings.blocksAds ? tab.host : "Ad blocking is off in Settings").font(Theme.small).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Toggle("Block ads and trackers on \(tab.host)", isOn: Binding(get: { isOn }, set: { _ in tab.toggleBlockingForSite() }))
+                    .labelsHidden().toggleStyle(.switch).disabled(!browser.settings.blocksAds)
             }
-            .disabled(!browser.settings.blocksAds).padding(12)
-            if isOn {
-                line
-                row("shield", "\(count.formatted()) blocked on this page", isOpen ? "chevron.up" : "chevron.down") { withAnimation(Theme.quick) { isOpen.toggle() } }
-                    .disabled(count == 0)
-                if isOpen, count > 0 {
-                    ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(tab.blocked.sorted { ($1.value, $0.key) < ($0.value, $1.key) }, id: \.key) { server, times in
-                                HStack {
-                                    Text(server).lineLimit(1).truncationMode(.head)
-                                    Spacer()
-                                    Text(times.formatted()).monospacedDigit()
-                                }
-                                .font(Theme.small).foregroundStyle(.secondary)
+            if isOn, count > 0 {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(tab.blocked.sorted { ($1.value, $0.key) < ($0.value, $1.key) }, id: \.key) { server, times in
+                            HStack {
+                                Text(server).lineLimit(1).truncationMode(.head)
+                                Spacer()
+                                Text(times.formatted()).monospacedDigit().foregroundStyle(.secondary)
                             }
+                            .font(Theme.small).padding(.horizontal, Theme.inset).frame(height: 26)
                         }
-                        .padding(.leading, 12 + Theme.icon + Theme.inset).padding(.trailing, 14).padding(.bottom, 12)
                     }
-                    .frame(maxHeight: 152).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 5)
                 }
-                line
-                row("eye.slash", "Hide something on this page", nil, action: pick)
+                .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 166).fixedSize(horizontal: false, vertical: true)
+                .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
+            }
+            VStack(spacing: 4) {
+                if isOn { row("eye.slash", "Hide something on this page") { tab.startPicking() } }
                 let hidden = tab.ownRulesHere.count
-                if hidden > 0 {
-                    line
-                    row("eye", hidden == 1 ? "Show what you hid here" : "Show the \(hidden) things you hid here", nil) { tab.showHiddenAgain() }
-                }
+                if isOn, hidden > 0 { row("eye", hidden == 1 ? "Show what you hid here" : "Show the \(hidden) things you hid here") { tab.showHiddenAgain() } }
+                row("gearshape", "Block lists and rules") { SettingsWindow.show(.blocking) }
             }
         }
-        .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius)).clipShape(.rect(cornerRadius: Theme.controlRadius))
+        .padding(16).frame(width: 320).tint(window.tint)
+        .animation(Theme.quick, value: count)
     }
 
-    private var line: some View { Rectangle().fill(.primary.opacity(Theme.line)).frame(height: 1) }
-
-    private var state: String {
-        if !browser.settings.blocksAds { return "Turned off in Settings" }
-        return tab.isBlockingAllowed ? "On for \(tab.host)" : "Off for \(tab.host)"
+    private func title(_ isOn: Bool, _ count: Int) -> String {
+        if !isOn { return "Blocking is off here" }
+        return count == 0 ? "Nothing to block here" : "\(count.formatted()) blocked on this page"
     }
 
-    private func row(_ symbol: String, _ title: String, _ end: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func row(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            dismiss()
+            Task { action() }
+        } label: {
             HStack(spacing: Theme.inset) {
                 Image(systemName: symbol).font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
                 Text(title)
                 Spacer()
-                if let end { Image(systemName: end).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary) }
             }
-            .padding(.horizontal, 12).frame(height: 36)
+            .padding(.horizontal, Theme.inset).frame(height: Theme.control)
         }
-        .buttonStyle(RowButtonStyle())
+        .buttonStyle(RowButtonStyle(rest: Theme.rest))
     }
 }
 
@@ -305,9 +301,7 @@ struct AssistantPanel: View {
             }
             .buttonStyle(QuietButtonStyle())
             if let reason = Assistant.unavailableReason {
-                Spacer()
-                ContentUnavailableView("Not available", systemImage: "sparkles", description: Text(reason))
-                Spacer()
+                Notice(symbol: "sparkles", title: "Not available", text: reason)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {

@@ -584,16 +584,19 @@ import WebKit
         let window = try await newWindow()
         defer { close(window) }
         try await Task.sleep(for: .milliseconds(500))
-        // The row holds, from the right edge: forward, back and the sidebar button, 30 points apart.
-        let right = Theme.margin + window.sidebarWidth - 10 - 14
-        try click(window, x: right - 60, y: Theme.margin + 20)
-        try await until("the sidebar hides") { !window.isSidebarVisible }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        _ = try await script(tab, "window.isOld = true")
+        // Reload is the last button in the row: 4 points from the sidebar's edge and 28 wide.
+        try click(window, x: Theme.margin + window.sidebarWidth - 4 - 14, y: Theme.margin + Theme.control / 2)
+        try await until("the page reloads") { !tab.isLoading && (try? await script(tab, "return window.isOld === true")) as? Bool == false }
+        window.toggleSidebar()
         let host = try #require(window.controller?.window)
         try await until("the window buttons hide with it") { host.standardWindowButton(.closeButton)?.isHidden == true }
         window.toggleSidebar()
         try await until("they come back") { host.standardWindowButton(.closeButton)?.isHidden == false }
         try await Task.sleep(for: .milliseconds(500))
-        try click(window, x: 90, y: Theme.margin + 6 + 28 + 10 + 17)
+        try click(window, x: 90, y: Theme.margin + Theme.control + Theme.margin + Theme.control / 2)
         try await until("the address opens the command bar") { window.commandBar != nil }
         window.hideCommandBar()
     }
