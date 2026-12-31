@@ -110,17 +110,38 @@ import WebKit
         let window = try await newWindow()
         defer { close(window) }
         window.open(page("basic.html"), in: .newTab)
+        let traces = try await openAndClose(in: window)
+        for _ in 0..<150 where traces.tab != nil || traces.view != nil { try await Task.sleep(for: .milliseconds(40)) }
+        if let tab = traces.tab { await explain(tab) }
+        if let view = traces.view { await explain(view) }
+        #expect(traces.tab == nil)
+        #expect(traces.view == nil)
+    }
+
+    private struct Traces {
         weak var tab: Tab?
         weak var view: WKWebView?
-        do {
-            let opened = window.open(page("notes.html"), in: .newTab)
-            try await loaded(opened, "Notes")
-            tab = opened
-            view = opened.webView
-            window.close(opened)
+    }
+
+    private func openAndClose(in window: WindowModel) async throws -> Traces {
+        let opened = window.open(page("notes.html"), in: .newTab)
+        try await loaded(opened, "Notes")
+        let traces = Traces(tab: opened, view: opened.webView)
+        window.close(opened)
+        return traces
+    }
+
+    /// Writes down who still holds an object.
+    private func explain(_ object: AnyObject) async {
+        let tool = Process()
+        tool.executableURL = URL(filePath: "/usr/bin/leaks")
+        tool.arguments = [String(ProcessInfo.processInfo.processIdentifier), "--trace=\(Unmanaged.passUnretained(object).toOpaque())"]
+        FileManager.default.createFile(atPath: "/tmp/trace.txt", contents: nil)
+        tool.standardOutput = FileHandle(forWritingAtPath: "/tmp/trace.txt")
+        await withCheckedContinuation { done in
+            tool.terminationHandler = { _ in done.resume() }
+            do { try tool.run() } catch { done.resume() }
         }
-        try await until("the tab is released", seconds: 8) { tab == nil }
-        try await until("the web view is released") { view == nil }
     }
 
     @Test func splitsShowTabsTogether() async throws {
@@ -477,21 +498,31 @@ import WebKit
         defer { close(window) }
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
+        func step(_ name: String) { FileHandle.standardError.write(Data("STEP \(name)\n".utf8)) }
+        step("loaded")
         try press(window, "t", .command, code: 17)
+        step("pressed t")
         try await until("⌘T opens the command bar") { window.commandBar != nil }
         try await Task.sleep(for: .milliseconds(200))
         window.commandBar?.text = page("notes.html").absoluteString
+        step("typed")
         try press(window, "\r", code: 36)
+        step("pressed return")
         try await until("Return opens the page") { window.commandBar == nil && window.tabs.count == 2 }
+        step("opened")
         try await loaded(#require(window.currentTab), "Notes")
         try press(window, "1", .command, code: 18)
+        step("pressed 1")
         #expect(window.currentTab === tab)
         try press(window, "\t", .control, code: 48)
+        step("pressed tab")
         #expect(window.currentTab !== tab)
         try press(window, "f", .command, code: 3)
+        step("pressed f")
         #expect(window.find != nil)
         #expect(window.dismissTopmost())
         try press(window, "w", .command, code: 13)
+        step("pressed w")
         #expect(window.tabs.count == 1)
     }
 

@@ -2,7 +2,7 @@ name: App
 on:
   push:
     branches: [main]
-    paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml"]
+    paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml", ".github/focus"]
 permissions:
   contents: write
 concurrency:
@@ -28,18 +28,21 @@ jobs:
         run: |
           set -o pipefail
           # If the app hangs, record where.
-          (sleep 330; pgrep -x Pontil > /dev/null && sample Pontil 2 -file /tmp/sample.txt > /dev/null 2>&1) &
+          (sleep $([ -s .github/focus ] && echo 45 || echo 330); pgrep -x Pontil > /dev/null && sample Pontil 2 -file /tmp/sample.txt > /dev/null 2>&1) &
+          # Names in .github/focus limit a run to a few tests while chasing one bug.
+          ONLY=$(for t in $(cat .github/focus 2>/dev/null); do printf -- '-only-testing:PontilTests/BrowserTests/%s() ' "$t"; done)
           TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE \
           xcodebuild test-without-building -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal" 
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 $ONLY 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal|STEP" 
       - name: Explain a hang
         if: failure()
         run: |
           grep -aE "◇|✔|✘" /tmp/test.log | tail -4
+          if [ -f /tmp/trace.txt ]; then echo "TRACE"; cut -c1-230 /tmp/trace.txt | head -120; fi
           if [ -f /tmp/sample.txt ]; then grep -A 70 "com.apple.main-thread" /tmp/sample.txt | cut -c1-170 | head -90; fi
       - name: Screenshots
-        if: always()
+        if: always() && hashFiles('.github/focus') == ''
         run: |
           pkill -9 -x Pontil || true
           APP=build/Build/Products/Debug/Pontil.app
@@ -56,7 +59,7 @@ jobs:
           ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Pontil* 2>/dev/null | head -2); do head -c 6000 "$f"; done
       - name: Publish screenshots
-        if: always()
+        if: always() && hashFiles('.github/focus') == ''
         run: |
           git config user.name ci; git config user.email ci@users.noreply.github.com
           git checkout -q --orphan ci-shots; git rm -rfq --cached .; git add -f shots; git commit -qm "Screenshots for $GITHUB_SHA"

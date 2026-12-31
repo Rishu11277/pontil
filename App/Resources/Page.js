@@ -124,7 +124,7 @@
       .filter((icon) => /^(https?|data):/.test(icon.url)).sort((a, b) => b.score - a.score).map((icon) => icon.url).slice(0, 4);
     const paragraphs = [...document.querySelectorAll("article p, main p, [role=main] p, p")].slice(0, 200)
       .reduce((total, node) => total + (node.textContent.length > 80 ? node.textContent.length : 0), 0);
-    post({ type: "page", icons, isReadable: paragraphs > 1400 && location.pathname.length > 1 });
+    post({ type: "page", icons, isReadable: paragraphs > 900 && location.pathname.length > 1 });
   };
   if (document.readyState === "complete") describe();
   else addEventListener("load", () => setTimeout(describe, 60), { once: true });
