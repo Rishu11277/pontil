@@ -133,7 +133,8 @@ struct ShieldPanel: View {
                     }
                     .padding(.vertical, 5)
                 }
-                .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 166).fixedSize(horizontal: false, vertical: true)
+                // Half a row at the end shows that there is more.
+                .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(maxHeight: 178).fixedSize(horizontal: false, vertical: true)
                 .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
             }
             VStack(spacing: 4) {

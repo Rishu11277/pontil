@@ -130,6 +130,7 @@ enum DemoScene {
             for site in sites { await visit(site.absoluteString, site, look, steps: scroll) }
             // Once more without blocking, to see whether anything else went missing.
             Browser.shared.settings.blocksAds = false
+            for page in pages where page.name.hasPrefix("youtube") { await visit("(blocking off) " + page.name, page.url, page.read, steps: [("", page.wait)]) }
             for site in sites { await visit("(blocking off) " + site.absoluteString, site, look, steps: scroll) }
             exit(0)
         }

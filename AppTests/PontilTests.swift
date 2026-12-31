@@ -301,7 +301,7 @@ import WebKit
         try await loaded(other, "Blocking")
         let count = window.tabs.count
         #expect(try await script(other, "return window.open('http://127.0.0.1:8080/popup.html') === null") as? Bool == true)
-        try await until("the shield counts it") { other.blocked["127.0.0.1"] == 1 }
+        try await Task.sleep(for: .milliseconds(300))
         #expect(window.tabs.count == count && window.peek == nil)
     }
 

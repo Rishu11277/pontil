@@ -3,7 +3,7 @@
     "name": "adblock-tester.com",
     "url": "https://adblock-tester.com/",
     "wait": 25,
-    "read": "const text = document.body.innerText, found = text.match(/(\\d+)\\s*points?\\s*out\\s*of\\s*(\\d+)/i); return (found ? found[1] + '/' + found[2] : '') + ' ' + text.replace(/\\s+/g, ' ').slice(0, 1500)"
+    "read": "const text = document.body.innerText, found = text.match(/(\\d+)\\s*points?\\s*out\\s*of\\s*(\\d+)/i); return (found ? found[1] + '/' + found[2] : '') + ' ' + text.slice(text.indexOf('Contextual advertising')).replace(/\\s+/g, ' ').replace(/[^:]{0,60}: \u2705[^:]{0,20}/g, '').slice(0, 1500)"
   },
   {
     "name": "turtlecute",
@@ -33,18 +33,18 @@
     "name": "youtube 1",
     "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     "wait": 14,
-    "read": "document.querySelector('video')?.play?.(); await new Promise((done) => setTimeout(done, 6000)); const player = document.querySelector('.html5-video-player'), video = document.querySelector('video'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').slice(0, 120) + ' wall ' + Boolean(document.querySelector('ytd-enforcement-message-view-model'))"
+    "read": "const video = document.querySelector('video'); let refused = ''; if (video) { video.muted = true; await video.play().catch((error) => { refused = String(error); }); } await new Promise((done) => setTimeout(done, 9000)); const player = document.querySelector('.html5-video-player'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ready ' + video?.readyState + ', error ' + (video?.error?.message ?? 'none') + ', refused ' + refused + ', message ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 120)"
   },
   {
     "name": "youtube 2",
     "url": "https://www.youtube.com/watch?v=9bZkp7q19f0",
     "wait": 14,
-    "read": "document.querySelector('video')?.play?.(); await new Promise((done) => setTimeout(done, 6000)); const player = document.querySelector('.html5-video-player'), video = document.querySelector('video'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').slice(0, 120) + ' wall ' + Boolean(document.querySelector('ytd-enforcement-message-view-model'))"
+    "read": "const video = document.querySelector('video'); let refused = ''; if (video) { video.muted = true; await video.play().catch((error) => { refused = String(error); }); } await new Promise((done) => setTimeout(done, 9000)); const player = document.querySelector('.html5-video-player'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ready ' + video?.readyState + ', error ' + (video?.error?.message ?? 'none') + ', refused ' + refused + ', message ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 120)"
   },
   {
     "name": "youtube 3",
     "url": "https://www.youtube.com/watch?v=kJQP7kiw5Fk",
     "wait": 14,
-    "read": "document.querySelector('video')?.play?.(); await new Promise((done) => setTimeout(done, 6000)); const player = document.querySelector('.html5-video-player'), video = document.querySelector('video'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').slice(0, 120) + ' wall ' + Boolean(document.querySelector('ytd-enforcement-message-view-model'))"
+    "read": "const video = document.querySelector('video'); let refused = ''; if (video) { video.muted = true; await video.play().catch((error) => { refused = String(error); }); } await new Promise((done) => setTimeout(done, 9000)); const player = document.querySelector('.html5-video-player'); return 'ad on screen ' + Boolean(player?.classList.contains('ad-showing')) + ', playing ' + Boolean(video && !video.paused && video.currentTime > 0) + ' at ' + Math.round(video?.currentTime ?? -1) + ' s, ready ' + video?.readyState + ', error ' + (video?.error?.message ?? 'none') + ', refused ' + refused + ', message ' + (document.querySelector('.ytp-error, #error-screen')?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 120)"
   }
 ]
