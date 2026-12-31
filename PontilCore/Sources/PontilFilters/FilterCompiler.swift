@@ -34,7 +34,7 @@ public struct FilterCompiler {
     private let rulesPerDocument: Int
     private let keepsSkippedLines: Bool
 
-    public init(rulesPerDocument: Int = 60_000, keepsSkippedLines: Bool = false) {
+    public init(rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false) {
         self.rulesPerDocument = rulesPerDocument
         self.keepsSkippedLines = keepsSkippedLines
     }
@@ -61,7 +61,7 @@ public struct FilterCompiler {
     private var generalExclusions: [String: [String]] = [:]
     private var shownEverywhere: Set<String> = []
 
-    public static func compile(_ sources: [FilterSource], rulesPerDocument: Int = 60_000, keepsSkippedLines: Bool = false) -> CompiledFilters {
+    public static func compile(_ sources: [FilterSource], rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false) -> CompiledFilters {
         var compiler = FilterCompiler(rulesPerDocument: rulesPerDocument, keepsSkippedLines: keepsSkippedLines)
         for source in sources where source.text.contains("badfilter") {
             FilterText.lines(source.text) { line in

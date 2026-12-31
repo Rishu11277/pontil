@@ -54,9 +54,38 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             if keys.contains(.option) { return (.download, preferences) }
         }
-        if action.targetFrame?.isMainFrame == true { tab.updateBlocking(for: url) }
+        guard let target = action.targetFrame, scheme == "http" || scheme == "https" else { return (.allow, preferences) }
+        if target.isMainFrame {
+            tab.updateBlocking(for: url)
+            guard tab.isBlocking(on: url) else { return (.allow, preferences) }
+            // Going back, or loading a page again, repeats what the person has already seen.
+            let isNew = action.navigationType != .backForward && action.navigationType != .reload && action.navigationType != .formResubmitted
+            if isNew, action.request.httpMethod ?? "GET" == "GET", !Self.acceptedStops.contains(url.host() ?? "") {
+                switch await Browser.shared.blocker.verdict(for: url) {
+                case .open: break
+                case .stop:
+                    tab.didFail(PageFailure(kind: .blocked, url: url, detail: ""))
+                    return (.cancel, preferences)
+                case .openInstead(let address):
+                    // Some sites add their code again. After one try they get their way.
+                    if settings.cleansLinks, lastCleaned?.url != address || -(lastCleaned?.date.timeIntervalSinceNow ?? -60) > 10 {
+                        lastCleaned = (address, .now)
+                        tab.loadInstead(address, of: action.request)
+                        return (.cancel, preferences)
+                    }
+                }
+            }
+            await tab.installFixes(for: url, top: nil)
+        } else if tab.isBlocking(on: tab.url) {
+            await tab.installFixes(for: url, top: webView.url)
+        }
         return (.allow, preferences)
     }
+
+    /// Sites on a list of harmful ones that the person chose to visit anyway, until Pontil quits.
+    private static var acceptedStops: Set<String> = []
+    static func acceptStop(for host: String) { acceptedStops.insert(host) }
+    private var lastCleaned: (url: URL, date: Date)?
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         if let http = response.response as? HTTPURLResponse,
@@ -89,6 +118,12 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         // Not failures: the person stopped the page, went elsewhere, or the link became a download.
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", [102, 204].contains(error.code) { return }
+        // An ad opened a window, and a block list knows its address.
+        if error.domain == "WebKitErrorDomain", error.code == 104, tab.isEmptyPopUp, let window = tab.window {
+            window.peek === tab ? window.closePeek() : window.close(tab, isAgreed: true)
+            window.show(.init(symbol: "shield", text: "Blocked a pop-up"))
+            return
+        }
         let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? tab.url
         let kind: PageFailure.Kind = switch error.code {
         case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed: .offline
@@ -330,7 +365,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
     func contentRule(_ webView: WKWebView, identifier: String, action: NSObject, url: URL) {
-        if action.responds(to: Selector(("blockedLoad"))), action.value(forKey: "blockedLoad") as? Bool == true { tab.didBlock() }
+        if action.responds(to: Selector(("blockedLoad"))), action.value(forKey: "blockedLoad") as? Bool == true { tab.didBlock(url) }
     }
 
     @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)

@@ -44,8 +44,10 @@ struct PageControls: View {
                 }
             }
             if tab.url?.isWeb == true {
-                SwitchRow("Block ads and trackers", blocking, isOn: Binding(get: { tab.isBlockingAllowed && browser.settings.blocksAds }, set: { _ in tab.toggleBlockingForSite() }))
-                    .disabled(!browser.settings.blocksAds)
+                BlockingCard(tab: tab) {
+                    dismiss()
+                    Task { tab.startPicking() }
+                }
             }
             AmountRow(title: "Zoom", amount: Double(tab.zoom).formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
@@ -87,12 +89,6 @@ struct PageControls: View {
         return tab.isExposed ? "Not encrypted. Don't enter passwords here." : "Encrypted connection"
     }
 
-    private var blocking: String {
-        if !browser.settings.blocksAds { return "Turned off in Settings" }
-        if !tab.isBlockingAllowed { return "Off for this site" }
-        return tab.blockedCount == 0 ? "Nothing blocked here yet" : "\(tab.blockedCount) blocked on this page"
-    }
-
     private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
         Button {
             dismiss()
@@ -106,6 +102,104 @@ struct PageControls: View {
             .frame(maxWidth: .infinity).frame(height: 56)
         }
         .buttonStyle(RowButtonStyle(rest: Theme.rest))
+    }
+}
+
+/// What the ad blocker did on this page, and its switch for this site.
+private struct BlockingCard: View {
+    let tab: Tab
+    let pick: () -> Void
+    @Environment(Browser.self) private var browser
+    @State private var isOpen = false
+
+    var body: some View {
+        let isOn = tab.isBlockingAllowed && browser.settings.blocksAds, count = tab.blockedCount
+        VStack(spacing: 0) {
+            SettingRow("Block ads and trackers", state) {
+                Toggle("Block ads and trackers", isOn: Binding(get: { isOn }, set: { _ in tab.toggleBlockingForSite() })).labelsHidden().toggleStyle(.switch)
+            }
+            .disabled(!browser.settings.blocksAds).padding(12)
+            if isOn {
+                line
+                row("shield", "\(count.formatted()) blocked on this page", isOpen ? "chevron.up" : "chevron.down") { withAnimation(Theme.quick) { isOpen.toggle() } }
+                    .disabled(count == 0)
+                if isOpen, count > 0 {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(tab.blocked.sorted { ($1.value, $0.key) < ($0.value, $1.key) }, id: \.key) { server, times in
+                                HStack {
+                                    Text(server).lineLimit(1).truncationMode(.head)
+                                    Spacer()
+                                    Text(times.formatted()).monospacedDigit()
+                                }
+                                .font(Theme.small).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.leading, 12 + Theme.icon + Theme.inset).padding(.trailing, 14).padding(.bottom, 12)
+                    }
+                    .frame(maxHeight: 152).fixedSize(horizontal: false, vertical: true)
+                }
+                line
+                row("eye.slash", "Hide something on this page", nil, action: pick)
+                let hidden = tab.ownRulesHere.count
+                if hidden > 0 {
+                    line
+                    row("eye", hidden == 1 ? "Show what you hid here" : "Show the \(hidden) things you hid here", nil) { tab.showHiddenAgain() }
+                }
+            }
+        }
+        .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius)).clipShape(.rect(cornerRadius: Theme.controlRadius))
+    }
+
+    private var line: some View { Rectangle().fill(.primary.opacity(Theme.line)).frame(height: 1) }
+
+    private var state: String {
+        if !browser.settings.blocksAds { return "Turned off in Settings" }
+        return tab.isBlockingAllowed ? "On for \(tab.host)" : "Off for \(tab.host)"
+    }
+
+    private func row(_ symbol: String, _ title: String, _ end: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.inset) {
+                Image(systemName: symbol).font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
+                Text(title)
+                Spacer()
+                if let end { Image(systemName: end).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 12).frame(height: 36)
+        }
+        .buttonStyle(RowButtonStyle())
+    }
+}
+
+/// Shown while the person points at something to hide.
+struct PickerBar: View {
+    let tab: Tab
+    let picking: Tab.Picking
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if picking.selector == nil {
+                Image(systemName: "eye.slash").font(Theme.symbol).foregroundStyle(.secondary)
+                Text("Click what you want to hide").fontWeight(.medium)
+                Button("Cancel") { tab.stopPicking() }.buttonStyle(.standard)
+            } else {
+                HStack(spacing: 2) {
+                    Button("Smaller", systemImage: "minus") { tab.pickSize(-1) }.disabled(picking.isSmallest).help("Choose a smaller part")
+                    Text("Size").fontWeight(.medium).frame(minWidth: 36)
+                    Button("Bigger", systemImage: "plus") { tab.pickSize(1) }.disabled(picking.isLargest).help("Choose a bigger part")
+                }
+                .buttonStyle(QuietButtonStyle()).padding(2).background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
+                if picking.count > 1 {
+                    Segments("How much to hide", Binding(get: { picking.coversAll }, set: { tab.pickAll($0) }), [false: "Only this", true: "All \(picking.count) like it"])
+                }
+                Button("Cancel") { tab.stopPicking() }.buttonStyle(.standard)
+                Button("Hide") { tab.hidePicked() }.buttonStyle(.main)
+            }
+        }
+        .padding(.leading, picking.selector == nil ? 16 : 8).padding(.trailing, 8).frame(height: 48)
+        .floating()
+        .accessibilityElement(children: .contain).accessibilityLabel("Hide something on this page")
     }
 }
 

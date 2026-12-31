@@ -830,12 +830,6 @@ function pontilShield(calls) {
     [/google-analytics|analytics\.js|ga\.js/, "analytics"], [/gtm\.js|gtag|googletagmanager/, "tagManager"], [/adsbygoogle/, "adsense"], [/gpt/, "publisherTag"], [/apstag|amazon_ads/, "amazon"], [/prebid/, "prebid"],
     [/beacon/, "beacon"], [/outbrain/, "recommendations"], [/optimizely/, "optimizely"], [/sensors/, "sensors"], [/fingerprint/, "fingerprint"], [/google-ima/, "videoAds"],
   ];
-  /// Files that many sites depend on. The rest come from the lists, for the sites that need them.
-  const commonFiles = [
-    [/^https?:\/\/(www\.|ssl\.)?google-analytics\.com\/(analytics|ga)\.js/, "google-analytics"], [/^https?:\/\/www\.googletagmanager\.com\/(gtm|gtag\/js)/, "gtm.js"], [/^https?:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, "adsbygoogle"],
-    [/^https?:\/\/(www\.googletagservices|securepubads\.g\.doubleclick|pagead2\.googlesyndication)\.(com|net)\/tag\/js\/gpt\.js/, "gpt"], [/^https?:\/\/c\.amazon-adsystem\.com\/aax2\/(apstag|amzn_ads)\.js/, "apstag"], [/^https?:\/\/(s?b)\.scorecardresearch\.com\/(beacon|cs)/, "beacon"],
-    [/^https?:\/\/widgets\.outbrain\.com\/outbrain\.js/, "outbrain"], [/^https?:\/\/imasdk\.googleapis\.com\/js\/sdkloader\/ima3(_debug)?\.js/, "google-ima"],
-  ];
   function run(name) {
     if (name === "fuckadblock.js-3.2.0") return fixes["prevent-fab"]();
     if (/^nobab|^bab-/.test(name)) return fixes["prevent-bab"]();
@@ -872,7 +866,7 @@ function pontilShield(calls) {
 
   const fixes = {
     // Pontil's own, for filters about requests that need help from inside the page.
-    "pontil-common-stand-ins": () => answerBlockedFiles(commonFiles.map(([address, answer]) => ({ address, answer, types: ["script"] }))),
+    "pontil-stand-in": (name) => run(name),
     "pontil-stand-ins": (text) => {
       const rules = [];
       for (const { address, types, answer } of parseJSON(text)) try { rules.push({ address: new Expression(address, "i"), types, answer }); } catch {}

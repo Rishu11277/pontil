@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct PageFailure: Equatable {
-    enum Kind: Equatable { case offline, notFound, refused, timedOut, certificate, crashed, other }
+    enum Kind: Equatable { case offline, notFound, refused, timedOut, certificate, blocked, crashed, other }
     var kind: Kind
     var url: URL?
     var detail: String
@@ -46,7 +46,11 @@ final class Tab: NSObject, Identifiable {
     var hoveredLink: URL?
     var isReadable = false
     private(set) var reader: ReaderArticle?
-    private(set) var blockedCount = 0
+    /// How often each server was blocked on this page.
+    private(set) var blocked: [String: Int] = [:]
+    var blockedCount: Int { blocked.values.reduce(0, +) }
+    /// Set while the person points at something to hide.
+    private(set) var picking: Picking?
     var offeredLogin: LoginOffer?
     var isMuted = false { didSet { applyMute() } }
     private(set) var zoom: CGFloat = 1
@@ -59,7 +63,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored private var crashes: [Date] = []
     @ObservationIgnored private var lastVisit: URL?
     @ObservationIgnored private lazy var coordinator = PageCoordinator(tab: self)
-    @ObservationIgnored private var isBlockingApplied = false
+    /// The block lists this page has, by their generation. Zero means none.
+    @ObservationIgnored private var appliedLists = 0
+    @ObservationIgnored private var fixer: PageFixer?
     @ObservationIgnored private var isDozing = false
     /// The page that opened this one could write into it, so it stays nameless until its own address has loaded.
     @ObservationIgnored private var hidesAddressUntilLoaded = false
@@ -193,6 +199,7 @@ final class Tab: NSObject, Identifiable {
 
     private func attach(_ view: PontilWebView) {
         webView = view
+        fixer = PageFixer(view.configuration.userContentController)
         view.tab = self
         view.navigationDelegate = coordinator
         view.uiDelegate = coordinator
@@ -216,7 +223,9 @@ final class Tab: NSObject, Identifiable {
         isLoading = false
         isPlaying = false
         isCapturing = false
-        isBlockingApplied = false
+        appliedLists = 0
+        fixer = nil
+        picking = nil
         hoveredLink = nil
         reader = nil
         offeredLogin = nil
@@ -290,7 +299,9 @@ final class Tab: NSObject, Identifiable {
     }
 
     func didCommit() {
-        blockedCount = 0
+        blocked = [:]
+        picking = nil
+        fixer?.didOpenPage()
         reader = nil
         if let new = webView?.url { arrive(at: new) }
         applyZoom()
@@ -314,7 +325,7 @@ final class Tab: NSObject, Identifiable {
         loadIcon()
     }
 
-    func didBlock() { blockedCount += 1 }
+    func didBlock(_ url: URL) { blocked[url.displayHost, default: 0] += 1 }
 
     func didCrash() {
         crashes = crashes.filter { $0.timeIntervalSinceNow > -30 } + [.now]
@@ -445,16 +456,30 @@ final class Tab: NSObject, Identifiable {
         return !Browser.shared.settings.allowedSites.contains(host)
     }
 
+    func isBlocking(on url: URL?) -> Bool { Browser.shared.blocker.blocks(on: url?.displayHost ?? "") }
+
+    /// A window that an ad opened and that never showed anything.
+    var isEmptyPopUp: Bool { hidesAddressUntilLoaded && (addressOnScreen == nil || addressOnScreen?.scheme == "about") }
+
     /// Adds or removes the block lists, depending on the page about to load.
     func updateBlocking(for destination: URL? = nil) {
         guard let controller = webView?.configuration.userContentController else { return }
         let blocker = Browser.shared.blocker
-        let host = (destination ?? url)?.displayHost ?? ""
-        let shouldBlock = blocker.isEnabled && !Browser.shared.settings.allowedSites.contains(host)
-        guard shouldBlock != isBlockingApplied || blocker.needsRefresh(controller) else { return }
+        let wanted = isBlocking(on: destination ?? url) ? blocker.generation : 0
+        guard wanted != appliedLists else { return }
         controller.removeAllContentRuleLists()
-        if shouldBlock { blocker.apply(to: controller) }
-        isBlockingApplied = shouldBlock
+        if wanted > 0 { blocker.apply(to: controller) } else { fixer?.removeAll() }
+        appliedLists = wanted
+        // New rules also reach the page that is already open.
+        if wanted > 0, destination == nil, let address = addressOnScreen, address.isWeb { Task { await installFixes(for: address, top: nil, isNewPage: false) } }
+    }
+
+    /// Prepares the page or frame at `address`. A frame can also need rules that belong to the page around it.
+    func installFixes(for address: URL, top: URL?, isNewPage: Bool = true) async {
+        guard let host = address.host(), let fixer else { return }
+        let fixes = await Browser.shared.blocker.fixes(for: address, inside: top)
+        if top == nil, isNewPage { fixer.willOpenPage() }
+        fixer.install(fixes, for: host)
     }
 
     func toggleBlockingForSite() {
@@ -463,6 +488,77 @@ final class Tab: NSObject, Identifiable {
         if sites.remove(host) == nil { sites.insert(host) }
         Browser.shared.settings.allowedSites = sites
         reload()
+    }
+
+    /// Opens the address that a link really leads to, or the same one without its tracking codes.
+    func loadInstead(_ address: URL, of request: URLRequest) {
+        var clean = request
+        clean.url = address
+        webView?.load(clean)
+    }
+
+    // MARK: Hiding by hand
+
+    struct Picking: Equatable {
+        /// Nothing until the person has clicked something.
+        var selector: String?
+        /// How many things on the page look the same.
+        var count = 1
+        var coversAll = false
+        var isSmallest = true
+        var isLargest = true
+    }
+
+    /// The person's own rules that hide something on this site.
+    var ownRulesHere: [String] {
+        guard !host.isEmpty else { return [] }
+        return Browser.shared.settings.ownFilters.split(whereSeparator: \.isNewline).map(String.init).filter { $0.hasPrefix(host + "##") }
+    }
+
+    func startPicking() {
+        guard let webView, url?.isWeb == true else { return }
+        reader = nil
+        picking = Picking()
+        webView.window?.makeFirstResponder(webView)
+        Task { _ = try? await webView.evaluateJavaScript(WebSetup.resource("Picker") + "\n;0", in: nil, contentWorld: WebSetup.world) }
+    }
+
+    func stopPicking() {
+        picking = nil
+        Task { _ = await call("pontilPicker.stop()") }
+    }
+
+    func pickSize(_ step: Int) { Task { _ = await call("pontilPicker.move(step)", ["step": step]) } }
+
+    func pickAll(_ all: Bool) {
+        picking?.coversAll = all
+        Task { _ = await call("pontilPicker.matchAll(all)", ["all": all]) }
+    }
+
+    func picked(_ body: [String: Any]) {
+        guard var current = picking else { return }
+        if body["isDone"] as? Bool == true { return picking = nil }
+        if body["isAccepted"] as? Bool == true { return hidePicked() }
+        current.selector = body["selector"] as? String
+        current.count = body["count"] as? Int ?? 1
+        current.isSmallest = body["isSmallest"] as? Bool ?? true
+        current.isLargest = body["isLargest"] as? Bool ?? true
+        if current.count < 2 { current.coversAll = false }
+        picking = current
+    }
+
+    func hidePicked() {
+        guard let selector = picking?.selector, !host.isEmpty else { return }
+        let old = Browser.shared.settings.ownFilters
+        Browser.shared.settings.ownFilters = old + (old.isEmpty || old.hasSuffix("\n") ? "" : "\n") + "\(host)##\(selector)\n"
+        stopPicking()
+        window?.show(.init(symbol: "eye.slash", text: "Hidden on \(host)"))
+    }
+
+    func showHiddenAgain() {
+        let mine = Set(ownRulesHere)
+        let lines = Browser.shared.settings.ownFilters.split(separator: "\n", omittingEmptySubsequences: false).filter { !mine.contains(String($0)) }
+        Browser.shared.settings.ownFilters = lines.joined(separator: "\n")
     }
 
     // MARK: Page tools

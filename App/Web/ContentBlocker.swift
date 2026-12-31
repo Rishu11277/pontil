@@ -1,36 +1,64 @@
+import CryptoKit
 import Observation
 import PontilCore
 import WebKit
 
-/// Keeps ad and tracker lists current and hands the compiled result to WebKit.
+/// Keeps the filter lists current and prepares them: rules about requests go to WebKit, rules for certain sites to a small
+/// database that is asked as pages open.
 @Observable
 final class ContentBlocker {
-    enum Status: Equatable { case starting, basic, updating, ready(rules: Int, updated: Date), failed }
+    enum Status: Equatable { case starting, basic, updating, ready(filters: Int, updated: Date), failed }
 
     private(set) var status = Status.starting
-    @ObservationIgnored var isEnabled = true
+    /// What came of the person's own rules.
+    private(set) var ownCount = 0
+    private(set) var ownProblems: [String] = []
+
     @ObservationIgnored private var lists: [WKContentRuleList] = []
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var applied: NSMapTable<WKUserContentController, NSNumber> = .weakToStrongObjects()
+    @ObservationIgnored private var ownLists: [WKContentRuleList] = []
+    @ObservationIgnored private var sites: SiteFilterStore?
+    @ObservationIgnored private var own = OwnFilters("")
+    /// Counts up whenever the rules change, so open pages know that theirs are old.
+    @ObservationIgnored private(set) var generation = 0
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let store: WKContentRuleListStore?
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var lastTry = Date.now
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var ownWork: Task<Void, Never>?
+    @ObservationIgnored private var lastTry = Date.distantPast
+    /// Downloads leave no cookies and carry nothing about the person.
+    @ObservationIgnored private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }()
 
-    private static let sources = [
-        URL(string: "https://easylist.to/easylist/easylist.txt")!,
-        URL(string: "https://easylist.to/easylist/easyprivacy.txt")!,
-    ]
-    private static let lifetime: TimeInterval = 4 * 86_400
+    private var settings: SharedSettings { Browser.shared.settings }
 
-    private struct Manifest: Codable {
-        var identifiers: [String]
-        var rules: Int
-        var updated: Date
-        var converter: Int
+    private nonisolated struct Manifest: Codable {
+        struct Document: Codable {
+            var identifier: String
+            var digest: String
+        }
+        struct Copy: Codable {
+            var tag: String?
+            var checked: Date
+        }
+        var documents: [Document] = []
+        var siteFile = ""
+        var filters = 0
+        var updated = Date.distantPast
+        var engine = 0
+        /// The lists that went into this, and the person's exceptions.
+        var ingredients = ""
+        var copies: [String: Copy] = [:]
     }
-    /// Raise this when the converter changes, so existing lists are rebuilt.
-    private static let converterVersion = 1
+    /// Raise this when the engine changes, so existing lists are prepared again.
+    private static let engine = 2
+    @ObservationIgnored private var manifest = Manifest()
+    private var manifestFile: URL { folder.appending(path: "Lists.json") }
+    private func file(_ list: FilterList) -> URL { folder.appending(path: "\(list.id).txt") }
 
     init(folder: URL) {
         self.folder = folder
@@ -38,118 +66,272 @@ final class ContentBlocker {
         store = WKContentRuleListStore(url: folder)
     }
 
-    private var manifestFile: URL { folder.appending(path: "manifest.json") }
+    // MARK: Choosing lists
 
-    func start(isEnabled: Bool) {
-        self.isEnabled = isEnabled
-        refreshTask = Task {
-            let manifest = (try? Data(contentsOf: manifestFile)).flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
-            if let manifest, await load(manifest.identifiers) {
-                status = .ready(rules: manifest.rules, updated: manifest.updated)
-                if manifest.converter == Self.converterVersion, -manifest.updated.timeIntervalSinceNow < Self.lifetime { return }
+    func isOn(_ list: FilterList) -> Bool { settings.filterLists[list.id] ?? list.startsOn(languages: Locale.preferredLanguages) }
+
+    func set(_ list: FilterList, isOn: Bool) {
+        Browser.shared.settings.filterLists[list.id] = isOn == list.startsOn(languages: Locale.preferredLanguages) ? nil : isOn
+    }
+
+    private var chosen: [FilterList] { FilterList.all.filter(isOn) }
+
+    private var ingredients: String { chosen.map(\.id).joined(separator: ",") + "\n" + own.exceptions }
+
+    // MARK: Life cycle
+
+    func start() {
+        own = OwnFilters(settings.ownFilters)
+        run { [self] in
+            if let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) { manifest = saved }
+            if manifest.engine == Self.engine, await load() {
+                status = .ready(filters: manifest.filters, updated: manifest.updated)
             } else {
                 await useBaseline()
             }
-            await update()
+            await prepareOwn()
+            await update(isForced: false)
         }
     }
 
-    func updateNow() { Task { await update() } }
+    /// Runs one piece of work after another, so two updates never get in each other's way.
+    private func run(_ next: @escaping () async -> Void) {
+        let previous = work
+        work = Task {
+            await previous?.value
+            await next()
+        }
+    }
+
+    func updateNow() { run { [self] in await update(isForced: true) } }
 
     /// Pontil can stay open for weeks, so the lists are checked while it runs. After a failure it waits an hour.
     func refreshIfOld() {
-        guard isEnabled, -lastTry.timeIntervalSinceNow > 3_600 else { return }
-        if case .ready(_, let updated) = status, -updated.timeIntervalSinceNow < Self.lifetime { return }
-        updateNow()
+        guard settings.blocksAds, -lastTry.timeIntervalSinceNow > 3_600, status != .updating else { return }
+        if chosen.contains(where: isOld) { run { [self] in await update(isForced: false) } }
     }
 
-    private func load(_ identifiers: [String]) async -> Bool {
-        guard let store, !identifiers.isEmpty else { return false }
+    func settingsChanged(from old: SharedSettings) {
+        if settings.blocksAds != old.blocksAds || settings.allowedSites != old.allowedSites { refreshPages() }
+        if settings.ownFilters != old.ownFilters {
+            ownWork?.cancel()
+            ownWork = Task {
+                // While someone types, wait for a pause.
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                await prepareOwn()
+                if manifest.ingredients != ingredients { run { [self] in await update(isForced: false) } }
+            }
+        } else if settings.filterLists != old.filterLists {
+            run { [self] in await update(isForced: false) }
+        }
+    }
+
+    // MARK: Preparing
+
+    private func load() async -> Bool {
+        guard let store, !manifest.documents.isEmpty else { return false }
         var found: [WKContentRuleList] = []
-        for identifier in identifiers {
-            guard let list = try? await store.contentRuleList(forIdentifier: identifier) else { return false }
+        for document in manifest.documents {
+            guard let list = try? await store.contentRuleList(forIdentifier: document.identifier) else { return false }
             found.append(list)
         }
-        use(found)
+        guard let stored = try? await SiteFilterStore.open(folder.appending(path: manifest.siteFile)) else { return false }
+        lists = found
+        sites = stored
+        rulesChanged()
         return true
     }
 
-    /// The built-in list compiles in a moment, so the very first page is already protected.
+    /// The built-in list is ready in a moment, so the very first page is already protected.
     private func useBaseline() async {
-        guard let text = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) else { return }
-        let output = await Self.convert([text])
-        if let compiled = await compile(output.documents, prefix: "baseline") {
-            use(compiled.lists)
-            status = .basic
+        guard let store, let text = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) else { return }
+        let output = FilterCompiler.compile([FilterSource(text: text)])
+        var found: [WKContentRuleList] = []
+        for document in output.documents {
+            if let list = try? await store.compileContentRuleList(forIdentifier: "baseline-\(document.name)", encodedContentRuleList: document.json) { found.append(list) }
         }
+        guard !found.isEmpty else { return }
+        lists = found
+        rulesChanged()
+        status = .basic
     }
 
-    private func update() async {
-        let previous = status
-        guard previous != .updating else { return }
+    private func prepareOwn() async {
+        let text = settings.ownFilters
+        let new = await Self.read(text)
+        var found: [WKContentRuleList] = []
+        if let store {
+            for document in new.documents {
+                let identifier = "own-\(document.name)"
+                if let list = try? await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: document.json) { found.append(list) }
+            }
+        }
+        own = new
+        ownLists = found
+        ownCount = new.used
+        ownProblems = new.skippedLines
+        rulesChanged()
+    }
+
+    @concurrent private static func read(_ text: String) async -> OwnFilters { OwnFilters(text) }
+
+    private func isOld(_ list: FilterList) -> Bool {
+        guard let copy = manifest.copies[list.id] else { return true }
+        // Repairs for sites such as YouTube are out within hours.
+        return -copy.checked.timeIntervalSinceNow > (list.id == "ublock-quick-fixes" ? 6 : 24) * 3_600
+    }
+
+    private func update(isForced: Bool) async {
+        guard settings.blocksAds || isForced else { return }
+        let wanted = chosen, due = wanted.filter { isForced || isOld($0) || !FileManager.default.fileExists(atPath: file($0).path(percentEncoded: false)) }
+        let isCurrent = manifest.engine == Self.engine && manifest.ingredients == ingredients && !manifest.documents.isEmpty
+        guard !due.isEmpty || !isCurrent else { return }
+        let before = status
         status = .updating
         lastTry = .now
-        var texts: [String] = []
-        for source in Self.sources {
-            guard let (data, response) = try? await URLSession.shared.data(from: source),
-                (response as? HTTPURLResponse)?.statusCode == 200, data.count > 100_000
-            else {
-                status = previous == .starting ? .failed : previous
-                return
+
+        var hasNews = false
+        await withTaskGroup(of: (FilterList, Download).self) { group in
+            for list in due {
+                let tag = FileManager.default.fileExists(atPath: file(list).path(percentEncoded: false)) ? manifest.copies[list.id]?.tag : nil
+                let session = session, target = file(list)
+                group.addTask { (list, await Self.download(list, tag: tag, with: session, to: target)) }
             }
-            texts.append(String(decoding: data, as: UTF8.self))
+            for await (list, result) in group {
+                switch result {
+                case .new(let tag):
+                    manifest.copies[list.id] = .init(tag: tag, checked: .now)
+                    hasNews = true
+                case .same: manifest.copies[list.id]?.checked = .now
+                case .failed: break
+                }
+            }
         }
-        if let baseline = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) { texts.append(baseline) }
-        let output = await Self.convert(texts)
-        let stamp = String(Int(Date.now.timeIntervalSince1970))
-        guard output.ruleCount > 10_000, let compiled = await compile(output.documents, prefix: "full-\(stamp)") else {
-            status = previous
+
+        let files = wanted.filter { FileManager.default.fileExists(atPath: file($0).path(percentEncoded: false)) }
+        let hasEssentials = files.contains { $0.id == "easylist" } || !wanted.contains { $0.id == "easylist" }
+        guard hasEssentials, !files.isEmpty || wanted.isEmpty else {
+            status = before == .starting || before == .updating ? .failed : before
             return
         }
-        use(compiled.lists)
-        let manifest = Manifest(
-            identifiers: compiled.identifiers, rules: output.ruleCount, updated: .now, converter: Self.converterVersion)
-        try? JSONEncoder().encode(manifest).write(to: manifestFile, options: .atomic)
-        status = .ready(rules: output.ruleCount, updated: manifest.updated)
-        await removeLists(except: Set(compiled.identifiers))
+        if hasNews || !isCurrent {
+            guard await prepare(files) else {
+                status = before == .updating ? .failed : before
+                return
+            }
+        }
+        manifest.updated = .now
+        saveManifest()
+        status = .ready(filters: manifest.filters, updated: manifest.updated)
+    }
+
+    private func saveManifest() { try? JSONEncoder().encode(manifest).write(to: manifestFile, options: .atomic) }
+
+    private nonisolated enum Download { case new(tag: String?), same, failed }
+
+    @concurrent
+    private static func download(_ list: FilterList, tag: String?, with session: URLSession, to file: URL) async -> Download {
+        var request = URLRequest(url: list.url)
+        if let tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        guard let (data, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { return .failed }
+        if http.statusCode == 304 { return .same }
+        // A sign-in page of a hotel network is not a filter list.
+        guard http.statusCode == 200, data.count > 500, let text = String(data: data, encoding: .utf8), !text.hasPrefix("<"),
+            (try? data.write(to: file, options: .atomic)) != nil
+        else { return .failed }
+        return .new(tag: http.value(forHTTPHeaderField: "ETag"))
+    }
+
+    private nonisolated struct Prepared: Sendable {
+        var documents: [CompiledFilters.Document]
+        var digests: [String]
+        var filters: Int
     }
 
     @concurrent
-    private static func convert(_ texts: [String]) async -> FilterListConverter.Output { FilterListConverter().convert(texts) }
-
-    private func compile(_ documents: [String], prefix: String) async -> (lists: [WKContentRuleList], identifiers: [String])? {
-        guard let store else { return nil }
-        var lists: [WKContentRuleList] = [], identifiers: [String] = []
-        for (index, document) in documents.enumerated() {
-            let identifier = "\(prefix)-\(index)"
-            guard let list = try? await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: document)
-            else { return nil }
-            lists.append(list)
-            identifiers.append(identifier)
+    private static func compile(_ files: [(URL, Bool)], exceptions: String, siteFile: URL) async -> Prepared? {
+        var sources = files.compactMap { file, isTrusted in
+            (try? String(contentsOf: file, encoding: .utf8)).map { FilterSource(text: $0, isTrusted: isTrusted) }
         }
-        return (lists, identifiers)
+        if let baseline = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) { sources.append(FilterSource(text: baseline)) }
+        sources.append(FilterSource(text: exceptions, isTrusted: true))
+        let output = FilterCompiler.compile(sources)
+        guard (try? await SiteFilterStore.write(output.siteRules, to: siteFile)) != nil else { return nil }
+        let digests = output.documents.map { SHA256.hash(data: Data($0.json.utf8)).map { String(format: "%02x", $0) }.joined() }
+        return Prepared(documents: output.documents, digests: digests, filters: output.used)
     }
 
-    private func removeLists(except keep: Set<String>) async {
+    private func prepare(_ wanted: [FilterList]) async -> Bool {
+        guard let store else { return false }
+        let stamp = String(Int(Date.now.timeIntervalSince1970)), siteFile = "Sites-\(stamp).sqlite", recipe = ingredients
+        guard let output = await Self.compile(wanted.map { (file($0), $0.isTrusted) }, exceptions: own.exceptions, siteFile: folder.appending(path: siteFile))
+        else { return false }
+
+        var found: [WKContentRuleList] = [], documents: [Manifest.Document] = []
+        for (document, digest) in zip(output.documents, output.digests) {
+            // Most documents stay the same from day to day.
+            if let same = manifest.documents.first(where: { $0.digest == digest }), let list = try? await store.contentRuleList(forIdentifier: same.identifier) {
+                found.append(list)
+                documents.append(same)
+                continue
+            }
+            let identifier = "\(document.name)-\(stamp)"
+            // Without a document its ads would show, but a mistake in one must not cost the others.
+            guard let list = try? await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: document.json) else { continue }
+            found.append(list)
+            documents.append(.init(identifier: identifier, digest: digest))
+        }
+        guard found.count * 2 >= output.documents.count, let stored = try? await SiteFilterStore.open(folder.appending(path: siteFile)) else { return false }
+        let oldSites = manifest.siteFile
+        manifest.documents = documents
+        manifest.siteFile = siteFile
+        manifest.filters = output.filters
+        manifest.engine = Self.engine
+        manifest.ingredients = recipe
+        manifest.updated = .now
+        saveManifest()
+        lists = found
+        sites = stored
+        rulesChanged()
+        await removeLeftovers(keeping: Set(documents.map(\.identifier)), oldSites: oldSites)
+        return true
+    }
+
+    private func removeLeftovers(keeping identifiers: Set<String>, oldSites: String) async {
+        if !oldSites.isEmpty, oldSites != manifest.siteFile { try? FileManager.default.removeItem(at: folder.appending(path: oldSites)) }
         guard let store else { return }
-        for identifier in await store.availableIdentifiers() ?? [] where !keep.contains(identifier) {
+        for identifier in await store.availableIdentifiers() ?? [] where !identifiers.contains(identifier) && !identifier.hasPrefix("own-") && !identifier.hasPrefix("baseline-") {
             try? await store.removeContentRuleList(forIdentifier: identifier)
         }
     }
 
-    private func use(_ new: [WKContentRuleList]) {
-        lists = new
+    // MARK: Pages
+
+    private func rulesChanged() {
         generation += 1
+        refreshPages()
+    }
+
+    private func refreshPages() {
         for tab in Browser.shared.windows.flatMap(\.allTabs) { tab.updateBlocking() }
     }
 
-    func apply(to controller: WKUserContentController) {
-        for list in lists { controller.add(list) }
-        applied.setObject(NSNumber(value: generation), forKey: controller)
+    func blocks(on host: String) -> Bool { settings.blocksAds && !settings.allowedSites.contains(host) }
+
+    func apply(to controller: WKUserContentController) { for list in lists + ownLists { controller.add(list) } }
+
+    /// What Pontil has to do inside a page or frame.
+    func fixes(for url: URL, inside top: URL?) async -> SiteFixes {
+        guard let host = url.host() else { return SiteFixes() }
+        let keys = SiteLookup.keys(host: host, top: top?.host())
+        return SiteLookup.fixes(from: own.matches(keys) + (await sites?.matches(keys) ?? []), url: url.absoluteString)
     }
 
-    /// Whether a page still uses an older set of lists.
-    func needsRefresh(_ controller: WKUserContentController) -> Bool {
-        applied.object(forKey: controller)?.intValue != generation && isEnabled
+    /// Whether a page should open, stay closed, or make way for the address it leads to.
+    func verdict(for url: URL) async -> SiteLookup.Verdict {
+        guard let host = url.host() else { return .open }
+        let keys = SiteLookup.keys(host: host)
+        return SiteLookup.verdict(from: own.matches(keys) + (await sites?.matches(keys) ?? []), url: url)
     }
 }

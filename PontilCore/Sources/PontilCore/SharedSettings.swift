@@ -41,6 +41,10 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     // Privacy
     public var blocksAds = true
     public var allowedSites: Set<String> = []
+    /// Filter lists turned on or off by hand. All others follow their defaults.
+    public var filterLists: [String: Bool] = [:]
+    /// The person's own rules, one per line, in uBlock Origin's format.
+    public var ownFilters = ""
     public var httpsMode: HTTPSMode = .prefer
     public var warnsAboutFraud = true
     public var allowsPopUps = false
@@ -151,7 +155,8 @@ public struct SharedSettings: Codable, Sendable, Equatable {
         Field("closesWindowWithLastTab", \.closesWindowWithLastTab),
         Field("alwaysShowsCloseButtons", \.alwaysShowsCloseButtons), Field("shiftClickPeeks", \.shiftClickPeeks),
         Field("sleepAfterMinutes", \.sleepAfterMinutes),
-        Field("blocksAds", \.blocksAds), Field(set: "allowedSites", \.allowedSites), Field("httpsMode", \.httpsMode),
+        Field("blocksAds", \.blocksAds), Field(set: "allowedSites", \.allowedSites), Field("filterLists", \.filterLists),
+        Field("ownFilters", \.ownFilters), Field("httpsMode", \.httpsMode),
         Field("warnsAboutFraud", \.warnsAboutFraud), Field("allowsPopUps", \.allowsPopUps),
         Field("cleansLinks", \.cleansLinks), Field("remembersHistory", \.remembersHistory),
         Field("clearsOnQuit", \.clearsOnQuit), Field("savesPasswords", \.savesPasswords),

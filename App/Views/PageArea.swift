@@ -132,6 +132,7 @@ struct FailureView: View {
         case .refused: ("bolt.horizontal.circle", "\(host) isn't answering", "The site may be down. Try again in a few minutes.")
         case .timedOut: ("hourglass", "\(host) took too long", "The site or your connection may be slow. Try again.")
         case .certificate: ("lock.trianglebadge.exclamationmark", "This connection isn't private", "\(host) couldn't prove it's the real site. Someone may be trying to read what you send.")
+        case .blocked: ("hand.raised", "\(host) was stopped", "This site is on a list of scams and harmful software. It may try to trick you or damage your Mac.")
         case .crashed: ("arrow.clockwise.circle", "This page keeps stopping", "Reload it, or close the tab if it happens again.")
         case .other: ("exclamationmark.circle", "\(host) didn't load", failure.detail)
         }
@@ -139,12 +140,23 @@ struct FailureView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            ColorTile(symbol: content.symbol, color: Palette.gray, size: 48)
+            ColorTile(symbol: content.symbol, color: failure.kind == .blocked ? Palette.rose : Palette.gray, size: 48)
             Text(content.title).font(Theme.title).multilineTextAlignment(.center)
             Text(content.advice).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
             HStack(spacing: Theme.margin) {
-                Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
-                if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
+                if failure.kind == .blocked {
+                    Button(tab.canGoBack ? "Go Back" : "Close Tab") { tab.canGoBack ? tab.goBack() : tab.window?.close(tab) }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+                    if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
+                }
+                if failure.kind == .blocked, let host = failure.url?.host() {
+                    Button("Visit Anyway") {
+                        PageCoordinator.acceptStop(for: host)
+                        tab.reload()
+                    }
+                    .buttonStyle(.careful)
+                }
                 if failure.kind == .certificate, let host = failure.url?.host(), PageCoordinator.canAccept(host) {
                     Button("Visit Anyway") {
                         PageCoordinator.acceptCertificate(for: host)

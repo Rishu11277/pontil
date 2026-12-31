@@ -66,6 +66,29 @@
     if (event.isTrusted && event.composedPath().some((node) => node instanceof HTMLButtonElement || (node instanceof HTMLInputElement && ["submit", "button", "image"].includes(node.type)) || node.getAttribute?.("role") === "button")) capture();
   }, true);
 
+  // Many sites wait for one of these files, or complain when it is missing. If it was blocked, Pontil answers in its place.
+  const commonFiles = [
+    [/^https?:\/\/((www|ssl)\.)?google-analytics\.com\/(analytics|ga)\.js/, "google-analytics"],
+    [/^https?:\/\/www\.googletagmanager\.com\/(gtm|gtag\/js)/, "gtm.js"],
+    [/^https?:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, "adsbygoogle"],
+    [/^https?:\/\/(www\.googletagservices|securepubads\.g\.doubleclick|pagead2\.googlesyndication)\.(com|net)\/tag\/js\/gpt\.js/, "gpt"],
+    [/^https?:\/\/c\.amazon-adsystem\.com\/aax2\/(apstag|amzn_ads)\.js/, "apstag"],
+    [/^https?:\/\/(sb?|b)\.scorecardresearch\.com\/(beacon|cs)/, "beacon"],
+    [/^https?:\/\/widgets\.outbrain\.com\/outbrain\.js/, "outbrain"],
+    [/^https?:\/\/imasdk\.googleapis\.com\/js\/sdkloader\/ima3(_debug)?\.js/, "google-ima"],
+  ];
+  const unanswered = new Map();
+  addEventListener("error", (event) => {
+    const node = event.target;
+    if (!(node instanceof HTMLScriptElement) || !node.src) return;
+    const name = commonFiles.find(([address]) => address.test(node.src))?.[1];
+    if (!name) return;
+    event.stopImmediatePropagation();
+    const id = `${name}-${unanswered.size}`;
+    unanswered.set(id, node);
+    post({ type: "blocked-file", name, id });
+  }, true);
+
   const setValue = (field, value) => {
     field.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
@@ -80,6 +103,8 @@
       if (field) for (const node of isNew(field) ? passwords(field.form ?? document) : [field]) setValue(node, password);
       return Boolean(user || field);
     },
+
+    fileAnswered(id) { unanswered.get(id)?.dispatchEvent(new Event("load")); },
 
     article() {
       const copy = document.cloneNode(true);

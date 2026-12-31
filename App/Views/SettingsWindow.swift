@@ -4,7 +4,7 @@ import PontilCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, tabs, pages, privacy, passwords, account, shortcuts, extensions, importing
+    case general, appearance, tabs, pages, blocking, privacy, passwords, account, shortcuts, extensions, importing
     var id: Self { self }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .tabs: "Tabs"
         case .pages: "Pages"
+        case .blocking: "Ad Blocking"
         case .privacy: "Privacy"
         case .passwords: "Passwords"
         case .account: "Account and Sync"
@@ -27,6 +28,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette"
         case .tabs: "square.on.square"
         case .pages: "doc.text"
+        case .blocking: "shield"
         case .privacy: "hand.raised"
         case .passwords: "key"
         case .account: "arrow.triangle.2.circlepath"
@@ -42,6 +44,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: Palette.rose
         case .tabs: Palette.orange
         case .pages: Palette.teal
+        case .blocking: Palette.ember
         case .privacy: Palette.blue
         case .passwords: Palette.amber
         case .account: Palette.green
@@ -56,7 +59,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Layout, shape and color"
         case .tabs: "Opening, switching and sleeping"
         case .pages: "Text size, reader, video and scripts"
-        case .privacy: "Blocking, encryption and history"
+        case .blocking: "Ads, trackers, and anything else in your way"
+        case .privacy: "Connections, history and your data"
         case .passwords: "Saving, filling and importing"
         case .account: "The same browser on every Mac"
         case .shortcuts: "Keys and trackpad gestures"
@@ -71,7 +75,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "theme light dark layout sidebar top tabs page frame glass frosted clear density compact roomy roundness corners color tint strength address buttons toolbar start page orb"
         case .tabs: "new tab position links background close buttons sleep memory peek recent order window last"
         case .pages: "zoom font size autoplay video sound javascript predictions print backgrounds tab key inspector developer reader paper width"
-        case .privacy: "ads trackers block https secure fraud phishing pop-ups popups clean links history clear data cookies cache quit location camera"
+        case .blocking: "ads ad blocker adblock trackers block lists filters annoyances cookie banners newsletter chat social buttons rules hide element allow sites ublock easylist youtube"
+        case .privacy: "telemetry connections servers tracking https secure fraud phishing pop-ups popups clean links history clear data cookies cache quit location camera"
         case .passwords: "passwords logins save autofill csv import touch id"
         case .account: "account sync sign in recovery key username encryption macs devices server"
         case .shortcuts: "keyboard shortcuts keys gestures swipe pinch trackpad"
@@ -176,6 +181,7 @@ struct SettingsRoot: View {
         case .appearance: AppearanceSettings()
         case .tabs: TabSettings()
         case .pages: PageSettings()
+        case .blocking: BlockingSettings()
         case .privacy: PrivacySettings()
         case .passwords: PasswordSettings()
         case .account: AccountSettings()
@@ -451,24 +457,22 @@ private struct PrivacySettings: View {
     var body: some View {
         @Bindable var browser = browser
         Groups {
-            Section("Protection") {
-                SwitchRow("Block ads and trackers", isOn: $browser.settings.blocksAds)
-                SettingRow("Block lists", status) {
-                    if case .updating = browser.blocker.status { ProgressView().controlSize(.small) } else { Button("Update") { browser.blocker.updateNow() }.buttonStyle(.standard) }
+            Section {
+                HStack(spacing: 12) {
+                    ColorTile(symbol: "checkmark", color: Palette.green, size: 32)
+                    Caption("Pontil has no telemetry", "It never reports what you do, how you use it, or that you use it at all")
                 }
+            }
+            Section("Protection") {
                 SettingRow("Use encrypted connections", "Stops others on the network from reading pages") {
                     Choice("Use encrypted connections", $browser.settings.httpsMode, [.prefer: "When possible", .strict: "Always", .off: "When the site asks"])
                 }
                 SwitchRow("Warn about dangerous sites", "Checks addresses against known fraud lists", isOn: $browser.settings.warnsAboutFraud)
                 SwitchRow("Let sites open windows by themselves", isOn: $browser.settings.allowsPopUps)
-                SwitchRow("Remove trackers from copied links", "Drops codes such as utm_source and fbclid", isOn: $browser.settings.cleansLinks)
+                SwitchRow("Remove tracking codes from links", "When you open, copy or share them. Drops codes such as utm_source and fbclid", isOn: $browser.settings.cleansLinks)
             }
-            if !browser.settings.allowedSites.isEmpty {
-                Section("Sites allowed to show ads") {
-                    ForEach(browser.settings.allowedSites.sorted(), id: \.self) { site in
-                        SettingRow(site) { Button("Block Again") { browser.settings.allowedSites.remove(site) }.buttonStyle(.standard) }
-                    }
-                }
+            Section("Everything Pontil itself connects to") {
+                ForEach(Connection.all) { connection in ConnectionRow(connection: connection) }
             }
             Section("History") {
                 SwitchRow("Remember pages I visit", isOn: $browser.settings.remembersHistory)
@@ -496,12 +500,102 @@ private struct PrivacySettings: View {
         }
     }
 
+}
+
+/// One service that Pontil uses, with its servers behind a click.
+private struct ConnectionRow: View {
+    let connection: Connection
+    @State private var isOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingRow(connection.name, connection.reason) {
+                Button("Servers", systemImage: isOpen ? "chevron.up" : "chevron.down") { withAnimation(Theme.quick) { isOpen.toggle() } }
+                    .buttonStyle(QuietButtonStyle()).help(isOpen ? "Hide the servers" : "Show the servers")
+            }
+            if isOpen { Text(connection.servers.joined(separator: "\n")).font(Theme.small).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+    }
+}
+
+// MARK: Ad blocking
+
+private struct BlockingSettings: View {
+    @Environment(Browser.self) private var browser
+    @State private var newSite = ""
+    @FocusState private var isAddingSite: Bool
+
+    var body: some View {
+        @Bindable var browser = browser
+        let blocker = browser.blocker
+        Groups {
+            Section {
+                SwitchRow("Block ads and trackers", isOn: $browser.settings.blocksAds)
+                SettingRow("Filters", status) {
+                    if case .updating = blocker.status { ProgressView().controlSize(.small) } else { Button("Update Now") { blocker.updateNow() }.buttonStyle(.standard) }
+                }
+            }
+            Section {
+                ForEach(FilterList.all.filter { $0.group == .essential }) { ListRow(list: $0) }
+            } header: { Text("Blocked by default") } footer: { Text("The same lists that uBlock Origin starts with.") }
+            Section {
+                ForEach(FilterList.all.filter { $0.group == .annoyances }) { ListRow(list: $0) }
+            } header: { Text("Annoyances") } footer: { Text("Off until you choose them, because hiding a banner can now and then break a page.") }
+            Section("Languages") {
+                let regions = FilterList.all.filter { $0.group == .regions }
+                ForEach(regions.filter(blocker.isOn)) { ListRow(list: $0) }
+                SettingRow("Add a language", "For ads on sites in other languages") {
+                    Menu("Choose…") {
+                        ForEach(regions.filter { !blocker.isOn($0) }) { list in Button(list.name) { blocker.set(list, isOn: true) } }
+                    }
+                    .menuStyle(.button).buttonStyle(.standard).menuIndicator(.hidden).fixedSize()
+                }
+            }
+            Section("Sites where nothing is blocked") {
+                ForEach(browser.settings.allowedSites.sorted(), id: \.self) { site in
+                    SettingRow(site) { Button("Block Again") { browser.settings.allowedSites.remove(site) }.buttonStyle(.standard) }
+                }
+                HStack(spacing: Theme.margin) {
+                    TextField("example.com", text: $newSite).field().focused($isAddingSite).onSubmit(allow)
+                    Button("Add") { allow() }.buttonStyle(.standard).disabled(AddressParser.host(in: newSite) == nil)
+                }
+            }
+            Section {
+                VStack(alignment: .leading, spacing: Theme.margin) {
+                    TextEditor(text: $browser.settings.ownFilters)
+                        .font(.system(size: 12, design: .monospaced)).scrollContentBackground(.hidden).autocorrectionDisabled()
+                        .padding(.horizontal, 6).padding(.vertical, Theme.margin).frame(height: 148)
+                        .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
+                        .accessibilityLabel("Your own rules")
+                    if let problem = blocker.ownProblems.first { Text("Pontil can't use this rule: \(problem)").font(Theme.small).foregroundStyle(Careful()).lineLimit(2) }
+                }
+            } header: { Text("Your own rules") } footer: {
+                Text("One per line, in uBlock Origin's format, such as example.com##.banner. To hide something without typing, choose “Hide something on this page” next to the address.")
+            }
+        }
+    }
+
+    private func allow() {
+        guard let host = AddressParser.host(in: newSite) else { return }
+        browser.settings.allowedSites.insert(host)
+        newSite = ""
+    }
+
     private var status: String {
         switch browser.blocker.status {
-        case .starting, .updating: "Preparing the lists…"
+        case .starting: "Getting ready…"
+        case .updating: "Updating…"
         case .basic: "Using the built-in list. The full lists load when you're online."
-        case .ready(let rules, let updated): "\(rules.formatted()) rules, updated \(updated.formatted(.relative(presentation: .named)))"
+        case .ready(let filters, let updated): "\(filters.formatted()) filters, checked \(updated.formatted(.relative(presentation: .named)))"
         case .failed: "The lists couldn't be downloaded. Pontil will try again."
+        }
+    }
+
+    private struct ListRow: View {
+        let list: FilterList
+        @Environment(Browser.self) private var browser
+        var body: some View {
+            SwitchRow(list.name, list.summary.isEmpty ? nil : list.summary, isOn: Binding(get: { browser.blocker.isOn(list) }, set: { browser.blocker.set(list, isOn: $0) }))
         }
     }
 }

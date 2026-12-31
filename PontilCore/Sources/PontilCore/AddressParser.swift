@@ -49,6 +49,12 @@ public enum AddressParser {
         return URL(string: "https://\(text)").map(Destination.address) ?? .search(text)
     }
 
+    /// The site in typed text, for lists of sites. Nil if there is none.
+    public static func host(in input: String) -> String? {
+        guard case .address(let url) = parse(input), url.isWeb, url.host()?.isEmpty == false else { return nil }
+        return url.displayHost
+    }
+
     private static func isIPv4(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }

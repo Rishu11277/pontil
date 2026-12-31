@@ -57,7 +57,7 @@ enum Command: String, CaseIterable, Identifiable {
     case newTab, openAddress, reopenTab, closeTab, duplicateTab, nextTab, previousTab, muteTab, sleepOthers
     case newWindow, newPrivateWindow, closeWindow, toggleSidebar, togglePlacement
     case back, forward, reload, hardReload, stop, find, findNext, findPrevious
-    case reader, pictureInPicture, assistant, zoomIn, zoomOut, actualSize, print, savePDF, inspector
+    case reader, pictureInPicture, assistant, hideElement, zoomIn, zoomOut, actualSize, print, savePDF, inspector
     case copyLink, bookmark, pin, showBookmarks, showHistory, showDownloads
     case split, separateSplit, nextSpace, previousSpace, newSpace
     case settings
@@ -70,7 +70,7 @@ enum Command: String, CaseIterable, Identifiable {
         switch self {
         case .newTab, .openAddress, .reopenTab, .closeTab, .duplicateTab, .nextTab, .previousTab, .muteTab, .sleepOthers: .tabs
         case .newWindow, .newPrivateWindow, .closeWindow, .toggleSidebar, .togglePlacement, .settings: .windows
-        case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious, .reader, .pictureInPicture, .assistant,
+        case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious, .reader, .pictureInPicture, .assistant, .hideElement,
             .zoomIn, .zoomOut, .actualSize, .print, .savePDF, .inspector: .page
         case .copyLink, .bookmark, .pin, .showBookmarks, .showHistory, .showDownloads: .library
         case .split, .separateSplit, .nextSpace, .previousSpace, .newSpace: .spaces
@@ -104,6 +104,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .reader: "Reader"
         case .pictureInPicture: "Picture in Picture"
         case .assistant: "Ask This Page"
+        case .hideElement: "Hide Something on This Page"
         case .zoomIn: "Zoom In"
         case .zoomOut: "Zoom Out"
         case .actualSize: "Actual Size"
@@ -149,6 +150,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .reader: .init("r", [.command, .shift])
         case .pictureInPicture: .init("p", [.command, .option])
         case .assistant: .init("a", [.command, .shift])
+        case .hideElement: .init("h", [.command, .shift])
         case .zoomIn: .init("+")
         case .zoomOut: .init("-")
         case .actualSize: .init("0")

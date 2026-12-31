@@ -5,98 +5,92 @@ import WebKit
 @testable import PontilCore
 
 @Suite struct FilterTests {
-    private func rules(_ text: String) throws -> [[String: Any]] {
-        try FilterListConverter().convert([text]).documents.flatMap {
-            try #require(try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [[String: Any]])
-        }
+    private func temporaryFolder() throws -> URL {
+        let folder = URL.temporaryDirectory.appending(path: "filters-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
     }
 
-    private func matches(_ filter: String, _ url: String) throws -> Bool {
-        let pattern = try #require(FilterListConverter.regex(for: Substring(filter)))
-        return url.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    @Test func siteRulesSurviveTheirStore() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = "news.com,~old.news.com##.ad\nexample.*##.promo\nnews.com##+js(set, ads, false)\n$removeparam=fbclid\n||scam.com^$doc"
+        let output = FilterCompiler.compile([FilterSource(text: text, isTrusted: true)])
+        let file = folder.appending(path: "sites.sqlite")
+        try await SiteFilterStore.write(output.siteRules, to: file)
+        let store = try await SiteFilterStore.open(file)
+
+        func fixes(_ host: String) async -> SiteFixes { SiteLookup.fixes(from: await store.matches(SiteLookup.keys(host: host)), url: "https://\(host)/") }
+        #expect(await fixes("www.news.com").styles == ".ad{display:none!important}")
+        #expect(await fixes("www.news.com").calls == [["set", "ads", "false"]])
+        #expect(await fixes("old.news.com").styles.isEmpty)
+        #expect(await fixes("example.co.uk").styles == ".promo{display:none!important}")
+
+        let link = try #require(URL(string: "https://other.org/?a=1&fbclid=2"))
+        #expect(SiteLookup.verdict(from: await store.matches(SiteLookup.keys(host: "other.org")), url: link) == .openInstead(URL(string: "https://other.org/?a=1")!))
+        let scam = try #require(URL(string: "https://www.scam.com/"))
+        #expect(SiteLookup.verdict(from: await store.matches(SiteLookup.keys(host: "www.scam.com")), url: scam) == .stop)
+        await #expect(throws: (any Error).self) { try await SiteFilterStore.open(folder.appending(path: "missing.sqlite")) }
     }
 
-    @Test func domainAnchorsMatchSubdomainsOnly() throws {
-        #expect(try matches("||ads.com^", "https://ads.com/x"))
-        #expect(try matches("||ads.com^", "https://cdn.ads.com/x"))
-        #expect(try !matches("||ads.com^", "https://myads.com/x"))
-        #expect(try !matches("||ads.com^", "https://ads.com.evil.org/x"))
-        #expect(try !matches("||ads.com^", "https://site.org/?u=ads.com/x"))
-        #expect(try matches("/banner/*/ad.", "https://site.org/banner/7/ad.png"))
-        #expect(try matches("|https://a.com/x|", "https://a.com/x"))
-        #expect(try !matches("|https://a.com/x|", "https://a.com/xy"))
+    @Test func ownRulesAreReadAndProblemsReported() {
+        let own = OwnFilters("! A note\nshop.com##.banner\n@@||good.com^\nshop.com##.x{}y\n||ads.net^")
+        #expect(own.used == 3)
+        #expect(own.skippedLines == ["shop.com##.x{}y"])
+        #expect(own.exceptions == "@@||good.com^")
+        #expect(SiteLookup.fixes(from: own.matches(SiteLookup.keys(host: "www.shop.com")), url: "https://www.shop.com/").styles == ".banner{display:none!important}")
+        #expect(own.documents.count == 1)
     }
 
-    @Test func readsOptions() throws {
-        let rule = try #require(try rules("||t.io^$third-party,script,domain=a.com|~b.a.com").first)
-        let trigger = try #require(rule["trigger"] as? [String: Any])
-        #expect(trigger["load-type"] as? [String] == ["third-party"])
-        #expect(trigger["resource-type"] as? [String] == ["script"])
-        #expect(trigger["if-domain"] as? [String] == ["*a.com"])
-        #expect(trigger["unless-domain"] == nil)
-    }
-
-    @Test func blockingNeverStopsWholePages() throws {
-        let trigger = try #require(try rules("||t.io^").first?["trigger"] as? [String: Any])
-        let types = try #require(trigger["resource-type"] as? [String])
-        #expect(!types.contains("document") && !types.contains("top-document"))
-    }
-
-    @Test func exceptionsComeLast() throws {
-        let types = try rules("@@||good.com/ads.js$script\n||bad.com^\n/ads.js$script").map {
-            ($0["action"] as? [String: Any])?["type"] as? String
-        }
-        #expect(types == ["block", "block", "ignore-previous-rules"])
-    }
-
-    @Test func hidesElementsWithPerSiteExceptions() throws {
-        let found = try rules("##.ad\n##.promo\nshop.com#@#.promo\nnews.com,~x.news.com##.sponsor")
-        #expect(found.count == 3)
-        let promo = found.first { (($0["action"] as? [String: Any])?["selector"] as? String) == ".promo" }
-        #expect((promo?["trigger"] as? [String: Any])?["unless-domain"] as? [String] == ["*shop.com"])
-    }
-
-    @Test func skipsWhatWebKitCannotExpress() {
-        let text = """
-            ||a.com^$redirect=noop.js
-            ||b.com^$csp=script-src 'none'
-            /(a|b)\\d+/$script
-            example.com#?#.x:-abp-has(.y)
-            ##.x:has-text(Ad)
-            ! comment
-            [Adblock Plus 2.0]
-            """
-        let output = FilterListConverter().convert([text])
-        #expect(output.documents.isEmpty)
-        #expect(output.skippedCount == 5)
-    }
-
-    @Test func splitsLargeListsAndKeepsExceptions() throws {
-        let text = (0..<25).map { "||d\($0).com^" }.joined(separator: "\n") + "\n@@||fine.com/x"
-        let output = FilterListConverter(rulesPerDocument: 10).convert([text])
-        #expect(output.documents.count == 3)
-        #expect(output.documents.allSatisfy { $0.contains("ignore-previous-rules") })
-    }
-
-    /// The real check: WebKit itself must accept everything the converter writes.
-    @MainActor @Test func webKitCompilesTheResult() async throws {
-        var lists = [try String(contentsOf: Bundle.baselineFilters, encoding: .utf8)]
-        lists.append("@@||x.com^$document\n@@||y.com^$elemhide\n||z.com^$popup\n||w.com^$~script,~image\n|ws://$websocket")
-        if let folder = ProcessInfo.processInfo.environment["PONTIL_FILTER_LISTS"] {
-            for file in try FileManager.default.contentsOfDirectory(at: URL(filePath: folder), includingPropertiesForKeys: nil)
-            where file.pathExtension == "txt" {
-                lists.append(try String(contentsOf: file, encoding: .utf8))
+    /// The real check: WebKit itself must accept everything the engine writes, for every list at once.
+    @MainActor @Test func webKitAcceptsTheRealLists() async throws {
+        var sources = [FilterSource(text: try String(contentsOf: Bundle.baselineFilters, encoding: .utf8))]
+        sources.append(FilterSource(text: "@@||x.com^$document\n@@||y.com^$elemhide\n||z.com^$popup\n||w.com^$~script,~image\n|ws://$websocket"))
+        if let path = ProcessInfo.processInfo.environment["PONTIL_FILTER_LISTS"] {
+            for file in try FileManager.default.contentsOfDirectory(at: URL(filePath: path), includingPropertiesForKeys: nil) where file.pathExtension == "txt" {
+                sources.append(FilterSource(text: try String(contentsOf: file, encoding: .utf8), isTrusted: !file.lastPathComponent.hasPrefix("easy")))
             }
         }
-        let output = FilterListConverter().convert(lists)
-        print("Converted \(output.ruleCount) rules, skipped \(output.skippedCount), in \(output.documents.count) lists")
-        let folder = URL.temporaryDirectory.appending(path: "rules-\(UUID())")
+        let clock = ContinuousClock(), start = clock.now
+        let output = FilterCompiler.compile(sources)
+        let read = clock.now
+        let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = try #require(WKContentRuleListStore(url: folder))
-        for (index, document) in output.documents.enumerated() {
-            let list = try await store.compileContentRuleList(forIdentifier: "t\(index)", encodedContentRuleList: document)
-            #expect(list != nil)
+        for document in output.documents {
+            let list = try await store.compileContentRuleList(forIdentifier: document.name, encodedContentRuleList: document.json)
+            #expect(list != nil, "\(document.name)")
         }
-        #expect(output.ruleCount > 60)
+        let compiled = clock.now
+        try await SiteFilterStore.write(output.siteRules, to: folder.appending(path: "sites.sqlite"))
+        print("LISTS \(output.used) used, \(output.skipped) skipped. Reading \(read - start), WebKit \(compiled - read), sites \(clock.now - compiled)")
+        #expect(output.used > 80)
+        #expect(output.skipped * 50 < output.used)
+    }
+
+    /// Pontil promises to contact nothing but the servers it lists in Settings. This reads all of its code to make sure.
+    @Test func contactsOnlyWhatItLists() throws {
+        let root = URL(filePath: #filePath).appending(path: "../../../..").standardized
+        // Names in document formats, examples in text fields, and pages on the person's own Mac. None of these is ever contacted.
+        let names: Set<String> = ["www.w3.org", "www.apple.com", "www.iab.net", "example.com", "en.wikipedia.org", "localhost", "nothing.invalid"]
+        // Results open as pages, when someone searches.
+        let searches = SearchEngine.allCases.compactMap { $0.searchURL(for: "x").host() }
+        let known = names.union(Connection.all.flatMap(\.servers)).union(searches)
+        var unknown: Set<String> = [], count = 0
+        for folder in ["App", "PontilCore/Sources", "Support"] {
+            let files = FileManager.default.enumerator(at: root.appending(path: folder), includingPropertiesForKeys: nil)
+            while let file = files?.nextObject() as? URL {
+                // Mozilla's reader code has links to its own documentation in comments.
+                guard ["swift", "js", "plist", "entitlements", "xcconfig"].contains(file.pathExtension), file.lastPathComponent != "Readability.js",
+                    let text = try? String(contentsOf: file, encoding: .utf8)
+                else { continue }
+                count += 1
+                for match in text.matches(of: /(?:https?|wss?):\/\/([A-Za-z0-9][A-Za-z0-9.-]*)/) where !known.contains(String(match.1)) {
+                    unknown.insert("\(match.1) in \(file.lastPathComponent)")
+                }
+            }
+        }
+        #expect(count > 40)
+        #expect(unknown.isEmpty, "\(unknown.sorted())")
     }
 }

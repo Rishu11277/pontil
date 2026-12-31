@@ -11,7 +11,7 @@ enum WebSetup {
     private static let pageScript = WKUserScript(
         source: resource("Page"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
 
-    private static func resource(_ name: String) -> String {
+    static func resource(_ name: String) -> String {
         guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { fatalError("\(name).js is missing from the app") }
@@ -77,6 +77,14 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
         case "page" where frame.isMainFrame:
             tab.isReadable = body["isReadable"] as? Bool ?? false
             tab.offerIcons((body["icons"] as? [String] ?? []).compactMap { URL(string: $0) })
+        case "blocked-file":
+            guard let name = body["name"] as? String, let id = body["id"] as? String, let view = message.webView else { return }
+            Task {
+                _ = try? await view.evaluateJavaScript(PageFixer.standIn(name) + "\n;0", in: frame, contentWorld: .page)
+                _ = try? await view.callAsyncJavaScript("pontil.fileAnswered(id)", arguments: ["id": id], in: frame, contentWorld: world)
+            }
+        case "pick" where frame.isMainFrame:
+            tab.picked(body)
         case "login-focus":
             guard let site = LoginSite(frame, page: tab.url) else { return }
             let isNew = body["isNew"] as? Bool ?? false

@@ -88,8 +88,15 @@ struct RootView: View {
             }
         }
         .animation(Theme.quick, value: window.currentTab?.offeredLogin?.id)
+        .animation(Theme.quick, value: window.currentTab?.picking == nil)
         .padding(16).padding(insets)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+
+        if let tab = window.currentTab, let picking = tab.picking {
+            PickerBar(tab: tab, picking: picking)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(16).padding(insets)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
 
         VStack(alignment: .leading) {
             Spacer()

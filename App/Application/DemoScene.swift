@@ -38,6 +38,11 @@ enum DemoScene {
                 case "passwords": SettingsWindow.show(.passwords)
                 case "importing": SettingsWindow.show(.importing)
                 case "privacy": SettingsWindow.show(.privacy)
+                case "blocking": SettingsWindow.show(.blocking)
+                case "pick":
+                    window.selectTab(at: 0)
+                    try? await Task.sleep(for: .seconds(1))
+                    window.currentTab?.startPicking()
                 case "extensions": SettingsWindow.show(.extensions)
                 case "space": window.editingSpace = .init(space: nil)
                 case "peek": window.open(site.appending(path: "article.html"), in: .peek)

@@ -75,7 +75,7 @@ final class Browser {
         applyTheme()
         await extensions.loadInstalled()
         restoreSession()
-        blocker.start(isEnabled: settings.blocksAds)
+        blocker.start()
         sync.start { [weak self] kinds in await self?.applySync(kinds) }
         sweepTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -301,10 +301,7 @@ final class Browser {
     }
 
     private func settingsChanged(from old: SharedSettings) {
-        if settings.blocksAds != old.blocksAds || settings.allowedSites != old.allowedSites {
-            blocker.isEnabled = settings.blocksAds
-            for tab in windows.flatMap(\.allTabs) { tab.updateBlocking() }
-        }
+        blocker.settingsChanged(from: old)
         if settings.globalShortcut != old.globalShortcut { GlobalShortcut.shared.register(settings.globalShortcut) }
         if settings.shortcuts != old.shortcuts { MainMenu.install() }
         if settings.theme != old.theme { applyTheme() }

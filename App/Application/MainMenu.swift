@@ -161,6 +161,7 @@ enum MainMenu {
             MenuAction.item(.reader, when: hasTab, checked: { tab?.reader != nil }) { tab?.toggleReader() },
             MenuAction.item(.pictureInPicture, when: hasTab) { tab?.togglePictureInPicture() },
             MenuAction.item(.assistant, when: hasTab, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
+            MenuAction.item(.hideElement, when: { tab?.url?.isWeb == true && browser.settings.blocksAds }) { tab?.startPicking() },
             .separator(),
             MenuAction.item(.actualSize, when: hasTab) { tab?.setZoom(browser.settings.defaultZoom) },
             MenuAction.item(.zoomIn, when: hasTab) { tab?.zoomIn() },

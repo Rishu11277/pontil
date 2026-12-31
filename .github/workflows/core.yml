@@ -23,8 +23,9 @@ jobs:
       - name: Download the community filter lists
         run: |
           mkdir -p /tmp/lists
-          curl -sSfL -o /tmp/lists/easylist.txt https://easylist.to/easylist/easylist.txt
-          curl -sSfL -o /tmp/lists/easyprivacy.txt https://easylist.to/easylist/easyprivacy.txt
+          base=https://ublockorigin.github.io/uAssets
+          for f in filters/filters.min.txt filters/privacy.min.txt filters/badware.min.txt filters/quick-fixes.min.txt filters/unbreak.min.txt filters/annoyances.min.txt filters/annoyances-cookies.txt \
+            thirdparties/easylist.txt thirdparties/easyprivacy.txt thirdparties/easylist-cookies.txt thirdparties/easylist-annoyances.txt thirdparties/easylist-social.txt; do curl -sSfL -o /tmp/lists/$(basename $f) $base/$f; done
       - name: Test
         working-directory: PontilCore
         env:
