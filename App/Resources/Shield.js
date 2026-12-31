@@ -79,9 +79,10 @@ function pontilShield(calls) {
       try {
         define(owner, name, {
           configurable: true, enumerable: true,
-          get: () => value,
+          // Another fix may already be waiting for the same part, so it keeps hearing about changes.
+          get: () => (old?.get ? old.get.call(owner) : value),
           set(next) {
-            value = next;
+            old?.set ? old.set.call(owner, next) : (value = next);
             if (next !== null && (typeof next === "object" || typeof next === "function")) install(next, rest);
           },
         });
@@ -1087,7 +1088,10 @@ function pontilShield(calls) {
     "edit-object-on-setter": (chain, query = "") => {
       const edit = editor(query);
       const change = (value) => { edit(value); return value; };
-      watch(chain, (owner, name, old) => { let value = change(old?.value); return { get: () => value, set(next) { value = change(next); } }; });
+      watch(chain, (owner, name, old) => {
+        let value = change(old?.get ? old.get.call(owner) : old?.value);
+        return { get: () => (old?.get ? old.get.call(owner) : value), set(next) { change(next); old?.set ? old.set.call(owner, next) : (value = next); } };
+      });
     },
     "href-sanitizer": (selector, from = "text") => {
       if (!selector) return;
