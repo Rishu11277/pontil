@@ -701,7 +701,7 @@ import WebKit
             try #require(window.tabs.contains { $0 === tab }, "it closed before the person answered")
             host.endSheet(try #require(host.attachedSheet), returnCode: .alertSecondButtonReturn)
             for _ in 0..<12 {
-                Thread.sleep(forTimeInterval: 0.1)
+                usleep(100_000)
                 try await Task.sleep(for: .milliseconds(5))
             }
             try await Task.sleep(for: .milliseconds(1_500))
