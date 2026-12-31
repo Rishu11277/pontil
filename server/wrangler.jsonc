@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pontil-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "observability": { "enabled": false },
+  "vars": { "INVITE_CODE": "" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pontil-sync",
+      // The public server's database. For your own, run `npx wrangler d1 create pontil-sync` and paste its id here.
+      "database_id": "f67a593f-0083-4007-937d-2be154dae3ee",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["17 4 * * *"] }
+}
