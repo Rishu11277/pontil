@@ -48,11 +48,11 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 
 **Everyday tools**
 - Reader, passwords with Touch ID, resumable downloads, PDF export, web inspector
-- Safari and many Chrome extensions, from a folder, `.zip` or `.crx`
+- Extensions from the Chrome Web Store, web extensions made for Safari, or a folder, `.zip` or `.crx`
 - Ask This Page, which answers questions with Apple Intelligence on your Mac
 - Shortcuts actions, a Services menu item and imports from Safari, Chrome, Arc, Brave, Edge and Firefox
 
-<img src="docs/images/more.jpg" alt="The command bar, dark mode, split view and settings">
+<img src="docs/images/more.jpg" alt="Search suggestions, dark mode, split view and settings">
 
 ## Install
 
@@ -82,7 +82,7 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 
 - **Passkeys from iCloud Keychain and web push notifications.** Apple only allows these for apps it has approved.
 - **Rewrite traffic.** WebKit lets no browser change what a site sends. The few filters that need it, such as `replace=` and `header=`, are left out.
-- **Some Chrome extensions.** WebKit supports most of the extension system, but not all of it.
+- **Some Chrome extensions.** WebKit lacks parts of Chrome's extension system. Pontil tells you what an extension can't use before you add it.
 - **Sync cookies.** You sign in to each website once per Mac, as in Chrome.
 
 ## What's in this repository
@@ -94,7 +94,7 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 | `server` | The sync server, a Cloudflare Worker with a D1 database |
 | `AppTests` | Tests that drive real windows and pages |
 
-GitHub Actions builds and tests every change on macOS 26. To publish a new version, raise `MARKETING_VERSION` in the project, then run the Release workflow from the Actions tab.
+`scripts/xcode.sh` builds Pontil with Xcode and opens it. `scripts/check.sh` runs the tests that need no windows. To publish a new version, raise `MARKETING_VERSION` in the project, run `scripts/release.sh` and attach the two files from `build/release` to a new release.
 
 ## License
 

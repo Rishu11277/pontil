@@ -12,7 +12,7 @@ public struct ExtensionManifest: Sendable, Equatable {
     /// Everything WebKit has an interface for, or that needs none.
     private static let supported: Set<String> = [
         "activeTab", "alarms", "clipboardRead", "clipboardWrite", "contextMenus", "cookies", "declarativeNetRequest", "declarativeNetRequestFeedback",
-        "declarativeNetRequestWithHostAccess", "favicon", "geolocation", "menus", "nativeMessaging", "notifications", "scripting", "storage", "tabs",
+        "declarativeNetRequestWithHostAccess", "favicon", "geolocation", "menus", "nativeMessaging", "scripting", "storage", "tabs",
         "unlimitedStorage", "webNavigation", "webRequest", "background", "theme",
     ]
 
@@ -21,7 +21,7 @@ public struct ExtensionManifest: Sendable, Equatable {
         "bookmarks": "your bookmarks", "browsingData": "clearing browsing data", "contentSettings": "site settings", "debugger": "the page debugger",
         "declarativeContent": "page rules for its button", "desktopCapture": "screen recording", "devtools": "developer tools panels",
         "downloads": "downloads", "enterprise": "company settings", "fontSettings": "font settings", "history": "your history", "identity": "sign-in with Google",
-        "idle": "knowing when you're away", "management": "other extensions", "newtab": "the new tab page", "offscreen": "hidden helper pages",
+        "idle": "knowing when you're away", "management": "other extensions", "newtab": "the new tab page", "notifications": "notifications", "offscreen": "hidden helper pages",
         "omnibox": "address bar shortcuts", "pageCapture": "saving whole pages", "power": "keeping the screen on", "privacy": "browser privacy settings",
         "proxy": "proxy settings", "search": "your search engine", "sessions": "closed tabs", "sidePanel": "the side panel", "system": "computer details",
         "tabCapture": "tab recording", "tabGroups": "tab groups", "topSites": "your most visited sites", "tts": "reading aloud", "ttsEngine": "reading aloud",

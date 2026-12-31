@@ -55,6 +55,9 @@
       const self = () => ({ id: globalThis.chrome.runtime.id, name: globalThis.chrome.runtime.getManifest().name, enabled: true, installType: "normal", type: "extension" });
       return area({ getAll: none, getSelf: (...args) => answer(args, self()) });
     },
+    notifications: () => area({
+      create: (...args) => answer(args, typeof args[0] === "string" ? args[0] : "pontil"), getAll: (...args) => answer(args, {}), getPermissionLevel: (...args) => answer(args, "denied"),
+    }),
     idle: () => area({ queryState: (seconds, ...rest) => answer(rest, "active"), IdleState: { ACTIVE: "active", IDLE: "idle", LOCKED: "locked" } }),
     sidePanel: () => {
       let path;

@@ -8,7 +8,7 @@ echo "1 of 2: testing Pontil's core (about two minutes)..."
 (cd PontilCore && swift test --skip SyncTests > ../build/core.log 2>&1)
 grep -E "Test run with|error:" build/core.log | tail -3
 echo "2 of 2: trying 40 popular Chrome extensions (about ten minutes, in the background)..."
-swiftc -O -swift-version 5 -target arm64-apple-macos26.0 PontilCore/Sources/PontilCore/Extension*.swift compare/extensions/main.swift -o build/Look.app/Contents/MacOS/Look > build/extensions.log 2>&1
+swiftc -O -swift-version 5 -enable-bare-slash-regex -target arm64-apple-macos26.0 PontilCore/Sources/PontilCore/Extension*.swift compare/extensions/main.swift -o build/Look.app/Contents/MacOS/Look > build/extensions.log 2>&1
 cat > build/Look.app/Contents/Info.plist <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
