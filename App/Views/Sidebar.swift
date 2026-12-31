@@ -90,7 +90,15 @@ struct AddressField: View {
                 .padding(.horizontal, Theme.inset)
             } else {
                 address(tab)
-                if let tab, tab.url != nil { controls(tab) }
+                HStack(spacing: 0) {
+                    if let tab, tab.url != nil { controls(tab) }
+                    if !window.isPrivate, !Browser.shared.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue) {
+                        Button("Extensions", systemImage: "puzzlepiece.extension") { window.openPanel = .extensions }.help("Extensions")
+                            .background(AnchorReader { window.extensionAnchor = $0 })
+                            .popover(isPresented: shows(.extensions), arrowEdge: .bottom) { ExtensionPanel(window: window) }
+                    }
+                }
+                .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
             }
         }
         .frame(height: Theme.control).rowBackground(isChosen: true)
@@ -141,7 +149,6 @@ struct AddressField: View {
                     .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab) }
             }
         }
-        .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
     }
 
     private func shows(_ panel: WindowModel.Panel) -> Binding<Bool> {

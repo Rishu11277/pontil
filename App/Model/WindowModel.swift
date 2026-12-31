@@ -67,8 +67,10 @@ final class WindowModel: NSObject, Identifiable {
         var found = true
     }
     /// The panel that hangs from the address field.
-    enum Panel { case controls, shield }
+    enum Panel { case controls, shield, extensions }
     var openPanel: Panel?
+    /// The button that extensions open their own panels from.
+    @ObservationIgnored weak var extensionAnchor: NSView?
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()

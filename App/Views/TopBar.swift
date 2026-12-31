@@ -141,7 +141,7 @@ struct ToolButtons: View {
         case .settings:
             Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help(Command.settings.hint("Settings"))
         case .extensions:
-            // These have a bar of their own.
+            // The puzzle piece sits in the address field.
             EmptyView()
         }
     }

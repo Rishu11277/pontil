@@ -53,7 +53,6 @@ struct PageControls: View {
                 action("PDF", "arrow.down.doc") { tab.exportPDF() }
                 action("Print", "printer") { tab.printPage() }
             }
-            if browser.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue) { ExtensionBar(window: window, isHere: true) }
         }
         .padding(16).frame(width: 320).tint(window.tint)
     }
@@ -81,28 +80,45 @@ struct PageControls: View {
     }
 }
 
-/// The buttons of the installed extensions.
+/// The extensions the person pinned, always in reach.
 struct ExtensionBar: View {
     let window: WindowModel
-    /// Shows them even when the person keeps them out of the sidebar.
-    var isHere = false
     var isLine = false
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        let isHidden = window.isPrivate || !isHere && browser.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue)
-        let buttons = isHidden ? [] : browser.extensions.buttons
+        let buttons = window.isPrivate ? [] : browser.extensions.buttons.filter { browser.settings.pinnedExtensions.contains($0.id) }
         if !buttons.isEmpty {
-            if isLine {
-                HStack(spacing: 4) { ForEach(buttons) { ExtensionButton(window: window, item: $0) } }
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 4)], alignment: .leading, spacing: 4) {
-                    ForEach(buttons) { ExtensionButton(window: window, item: $0) }
+            Group {
+                if isLine {
+                    HStack(spacing: 4) { ForEach(buttons) { ExtensionButton(window: window, item: $0) } }
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 4)], alignment: .leading, spacing: 4) {
+                        ForEach(buttons) { ExtensionButton(window: window, item: $0) }
+                    }
+                    .padding(.horizontal, 4)
                 }
-                .padding(.horizontal, 4)
-                .accessibilityElement(children: .contain).accessibilityLabel("Extensions")
             }
+            .accessibilityElement(children: .contain).accessibilityLabel("Pinned extensions")
         }
+    }
+}
+
+/// An extension's icon, with the little label it can put on it.
+private struct ExtensionIcon: View {
+    let item: ExtensionManager.Installed
+    let tab: Tab?
+
+    var body: some View {
+        let action = item.context.action(for: tab), badge = action?.badgeText ?? "", size = CGSize(width: 18, height: 18)
+        Image(nsImage: action?.icon(for: size) ?? item.context.webExtension.icon(for: size) ?? NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)!)
+            .resizable().aspectRatio(contentMode: .fit).frame(width: 18, height: 18)
+            .overlay(alignment: .bottomTrailing) {
+                if !badge.isEmpty {
+                    Text(badge).font(.system(size: 8, weight: .bold)).lineLimit(1).fixedSize().padding(.horizontal, 3).frame(height: 11)
+                        .background(Palette.gray, in: .capsule).foregroundStyle(.white).offset(x: 6, y: 4)
+                }
+            }
     }
 }
 
@@ -113,26 +129,100 @@ private struct ExtensionButton: View {
     @State private var anchor: NSView?
 
     var body: some View {
-        let tab = window.currentTab, action = item.context.action(for: tab), badge = action?.badgeText ?? ""
-        Button { browser.extensions.perform(item, in: tab, from: anchor) } label: {
-            Image(nsImage: action?.icon(for: CGSize(width: 18, height: 18)) ?? item.context.webExtension.icon(for: CGSize(width: 18, height: 18)) ?? NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)!)
-                .resizable().aspectRatio(contentMode: .fit).frame(width: 18, height: 18)
-                .overlay(alignment: .bottomTrailing) {
-                    if !badge.isEmpty {
-                        Text(badge).font(.system(size: 8, weight: .bold)).lineLimit(1).fixedSize().padding(.horizontal, 3).frame(height: 11)
-                            .background(Palette.gray, in: .capsule).foregroundStyle(.white).offset(x: 6, y: 4)
-                    }
-                }
+        let tab = window.currentTab
+        Button { browser.extensions.perform(item, in: tab, from: anchor) } label: { ExtensionIcon(item: item, tab: tab) }
+            .buttonStyle(QuietButtonStyle()).disabled(item.context.action(for: tab)?.isEnabled == false)
+            .background(AnchorReader { anchor = $0 }).help(item.name).accessibilityLabel(item.name)
+            .contextMenu { ExtensionMenu(item: item) }
+    }
+}
+
+private struct ExtensionMenu: View {
+    let item: ExtensionManager.Installed
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let isPinned = browser.settings.pinnedExtensions.contains(item.id)
+        Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+            if isPinned { browser.settings.pinnedExtensions.remove(item.id) } else { browser.settings.pinnedExtensions.insert(item.id) }
         }
-        .buttonStyle(QuietButtonStyle()).disabled(action?.isEnabled == false)
-        .background(AnchorReader { anchor = $0 })
-        .help(action?.label.isEmpty == false ? action!.label : item.name).accessibilityLabel(item.name)
-        .contextMenu {
-            Text(item.name)
-            if item.context.optionsPageURL != nil { Button("Options", systemImage: "gearshape") { browser.extensions.openOptions(for: item) } }
-            Button("Manage Extensions", systemImage: "puzzlepiece.extension") { SettingsWindow.show(.extensions) }
-            Divider()
-            Button("Remove from Pontil", systemImage: "trash") { browser.extensions.remove(item) }
+        if item.context.optionsPageURL != nil { Button("Options", systemImage: "gearshape") { browser.extensions.openOptions(for: item) } }
+        Divider()
+        Button("Remove from Pontil", systemImage: "trash") { browser.extensions.remove(item) }
+    }
+}
+
+/// What the puzzle piece opens: every extension, and where to get more.
+struct ExtensionPanel: View {
+    let window: WindowModel
+    @Environment(Browser.self) private var browser
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let items = browser.extensions.buttons
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: Theme.inset) {
+                ColorTile(symbol: "puzzlepiece.extension.fill", color: Palette.purple)
+                Text(items.isEmpty ? "No extensions yet" : "Extensions").font(Theme.heading)
+                Spacer()
+                if !items.isEmpty { Button("Manage", systemImage: "gearshape") { leave { SettingsWindow.show(.extensions) } }.buttonStyle(QuietButtonStyle()).help("Manage extensions") }
+            }
+            if !items.isEmpty {
+                ScrollView {
+                    VStack(spacing: 4) { ForEach(items) { row($0) } }
+                }
+                .scrollIndicators(.never).frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 4) {
+                store("Chrome Web Store", ChromeStore.page)
+                store("Firefox Add-ons", FirefoxStore.page)
+                Button { leave { SettingsWindow.show(.extensions) } } label: { label("safari", "Safari extensions") }.buttonStyle(RowButtonStyle(rest: Theme.rest))
+            }
+        }
+        .padding(16).frame(width: 300).tint(window.tint)
+    }
+
+    private func row(_ item: ExtensionManager.Installed) -> some View {
+        let tab = window.currentTab, isPinned = browser.settings.pinnedExtensions.contains(item.id)
+        return HStack(spacing: 0) {
+            Button { leave { browser.extensions.perform(item, in: tab, from: window.extensionAnchor) } } label: {
+                HStack(spacing: Theme.inset) {
+                    ExtensionIcon(item: item, tab: tab)
+                    Text(item.name).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, Theme.inset).frame(height: Theme.control).contentShape(.rect)
+            }
+            .buttonStyle(.plain).disabled(item.context.action(for: tab)?.isEnabled == false)
+            Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.fill" : "pin") {
+                if isPinned { browser.settings.pinnedExtensions.remove(item.id) } else { browser.settings.pinnedExtensions.insert(item.id) }
+            }
+            .buttonStyle(QuietButtonStyle(size: 24, isActive: isPinned)).padding(.trailing, 4).help(isPinned ? "Take it out of view" : "Keep it in view")
+        }
+        .rowBackground(isChosen: false, rest: Theme.rest)
+        .contextMenu { ExtensionMenu(item: item) }
+    }
+
+    private func store(_ name: String, _ page: URL) -> some View {
+        Button { leave { (browser.regularWindow ?? window).open(page, in: .newTab) } } label: { label("plus", name) }.buttonStyle(RowButtonStyle(rest: Theme.rest))
+    }
+
+    private func label(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: Theme.inset) {
+            Image(systemName: symbol).font(Theme.symbol).foregroundStyle(.secondary).frame(width: 18)
+            Text(title)
+            Spacer()
+        }
+        .padding(.horizontal, Theme.inset).frame(height: Theme.control)
+    }
+
+    /// Lets this panel close before the next thing opens in its place.
+    private func leave(_ next: @escaping () -> Void) {
+        dismiss()
+        window.openPanel = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            next()
         }
     }
 }

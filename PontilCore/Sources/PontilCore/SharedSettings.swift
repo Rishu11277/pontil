@@ -25,6 +25,8 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var showsFullAddress = false
     public var showsLinkAddresses = true
     public var hiddenButtons: Set<String> = ["assistant"]
+    /// Extensions whose buttons stay in view.
+    public var pinnedExtensions: Set<String> = []
     public var startShowsOrb = true
     public var startShowsPins = true
     public var startShowsOtherMacs = true
@@ -148,7 +150,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
         Field("theme", \.theme), Field("layout", \.layout), Field("pageFrame", \.pageFrame), Field("glass", \.glass),
         Field("density", \.density), Field("roundness", \.roundness), Field("tintStrength", \.tintStrength),
         Field("showsFullAddress", \.showsFullAddress), Field("showsLinkAddresses", \.showsLinkAddresses),
-        Field(set: "hiddenButtons", \.hiddenButtons), Field("startShowsOrb", \.startShowsOrb),
+        Field(set: "hiddenButtons", \.hiddenButtons), Field(set: "pinnedExtensions", \.pinnedExtensions), Field("startShowsOrb", \.startShowsOrb),
         Field("startShowsPins", \.startShowsPins), Field("startShowsOtherMacs", \.startShowsOtherMacs),
         Field("newTabPosition", \.newTabPosition), Field("opensLinksInFront", \.opensLinksInFront),
         Field("switchesTabsByRecency", \.switchesTabsByRecency),
