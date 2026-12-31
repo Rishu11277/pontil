@@ -81,7 +81,7 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
             guard let name = body["name"] as? String, let id = body["id"] as? String, let view = message.webView else { return }
             Task {
                 _ = try? await view.evaluateJavaScript(PageFixer.standIn(name) + "\n;0", in: frame, contentWorld: .page)
-                _ = try? await view.callAsyncJavaScript("pontil.fileAnswered(id)", arguments: ["id": id], in: frame, contentWorld: world)
+                _ = try? await view.callAsyncJavaScript("pontil.fileAnswered(id)", arguments: ["id": id], in: frame, contentWorld: WebSetup.world)
             }
         case "pick" where frame.isMainFrame:
             tab.picked(body)

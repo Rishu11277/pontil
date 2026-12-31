@@ -34,16 +34,17 @@
   }
   /// One selector for this element alone, and one for everything like it.
   function selectors(node) {
-    const similar = describe(node);
+    const similar = describe(node), hasName = (selector) => /[#.[]/.test(selector);
     let exact = similar;
-    for (let up = node; count(exact) !== 1 && up.parentElement && up !== document.body; up = up.parentElement) {
+    // A bare `p` may be the only one here, but it would hide every paragraph on the site's other pages.
+    for (let up = node; (count(exact) !== 1 || !hasName(exact)) && up.parentElement && up !== document.body; up = up.parentElement) {
       const parent = up.parentElement;
       const own = up === node ? similar : describe(up), place = [...parent.children].filter((child) => child.localName === up.localName).indexOf(up) + 1;
       const step = parent.querySelectorAll(`:scope > ${own}`).length > 1 || own === up.localName ? `${own}:nth-of-type(${place})` : own;
       exact = up === node ? step : `${step} > ${exact}`;
       if (exact.startsWith("#")) break;
     }
-    return { exact, similar, count: count(similar) };
+    return { exact, similar, count: hasName(similar) ? count(similar) : 1 };
   }
 
   // ---- Pointing
