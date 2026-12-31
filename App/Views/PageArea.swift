@@ -231,7 +231,7 @@ struct StartPage: View {
                     ForEach(pins.prefix(8)) { pin in
                         Button { window.open(pin) } label: {
                             VStack(spacing: 7) {
-                                AddressIcon(url: pin.url, size: 26).frame(width: 54, height: 54).glassEffect(Theme.glass.interactive(), in: .rect(cornerRadius: Theme.radius(18)))
+                                AddressIcon(url: pin.url, title: pin.title, size: 26).frame(width: 54, height: 54).glassEffect(Theme.glass.interactive(), in: .rect(cornerRadius: Theme.radius(18)))
                                 Text(pin.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: 62)
                             }
                         }

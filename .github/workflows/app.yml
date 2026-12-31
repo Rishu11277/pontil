@@ -28,21 +28,20 @@ jobs:
           set -o pipefail
           TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE \
           xcodebuild test-without-building -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
-            -derivedDataPath build -parallel-testing-enabled NO 2>&1 | tee /tmp/test.log | grep -vE "^\s*$|IDETestOperations|Metadata" | tail -170
+            -derivedDataPath build -parallel-testing-enabled NO 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal" 
       - name: Screenshots
         if: always()
         run: |
-          APP=build/Build/Products/Debug/Pontil.app/Contents/MacOS/Pontil
+          APP=build/Build/Products/Debug/Pontil.app
           mkdir -p shots
           osascript -e 'tell application "Finder" to close every window' || true
           for scene in plain command top split reader library controls edge edgetop start private assistant hidden settings account shortcuts failure welcome; do
             rm -rf /tmp/pontil-$scene; mkdir -p /tmp/pontil-$scene
-            PONTIL_DEMO=/tmp/pontil-$scene PONTIL_SCENE=$scene $APP > /tmp/$scene.log 2>&1 &
-            PID=$!
+            open -n $APP --env PONTIL_DEMO=/tmp/pontil-$scene --env PONTIL_SCENE=$scene --env PONTIL_SITE=$PONTIL_SITE
             sleep 9
             screencapture -x -t jpg shots/$scene.jpg
-            kill -0 $PID 2>/dev/null && echo "$scene ran" || { echo "::error::$scene crashed"; tail -5 /tmp/$scene.log; }
-            kill $PID 2>/dev/null; sleep 1; kill -9 $PID 2>/dev/null || true
+            pgrep -x Pontil > /dev/null && echo "$scene ran" || echo "::error::$scene crashed"
+            pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
           done
           ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Pontil* 2>/dev/null | head -2); do head -c 6000 "$f"; done

@@ -16,7 +16,7 @@ struct TopBar: View {
                 }
                 .padding(.horizontal, 8).frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
 
-                AddressPill(window: window).frame(width: 230).padding(.horizontal, 5)
+                AddressPill(window: window).frame(minWidth: 150, idealWidth: 230, maxWidth: 230).padding(.horizontal, 5)
                     .frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
 
                 ScrollViewReader { scroller in
@@ -29,6 +29,7 @@ struct TopBar: View {
                         .padding(.horizontal, 6)
                     }
                     .scrollIndicators(.never)
+                    .onAppear { if let id = window.currentTab?.id { scroller.scrollTo(id) } }
                     .onChange(of: window.currentTab?.id) { _, id in if let id { withAnimation(Theme.quick) { scroller.scrollTo(id) } } }
                 }
                 .frame(maxWidth: .infinity).frame(height: Theme.topBarHeight).clipShape(.capsule).glassEffect(Theme.glass, in: .capsule)
@@ -72,7 +73,7 @@ private struct TopPin: View {
         let tab = window.tabs.first { $0.pinID == pin.id }
         Button { window.open(pin) } label: {
             Group {
-                if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title) } else { AddressIcon(url: pin.url) }
+                if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title) } else { AddressIcon(url: pin.url, title: pin.title) }
             }
             .frame(width: 32, height: 32)
             .background(.primary.opacity(tab != nil && tab === window.currentTab ? 0.13 : 0), in: .capsule).contentShape(.capsule)
@@ -127,7 +128,7 @@ struct ToolButtons: View {
         var symbol: String {
             switch self {
             case .library: "books.vertical"
-            case .assistant: "sparkle.magnifyingglass"
+            case .assistant: "sparkles"
             case .settings: "gearshape"
             }
         }

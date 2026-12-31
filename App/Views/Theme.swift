@@ -106,12 +106,21 @@ struct SiteIcon: View {
 struct AddressIcon: View {
     @Environment(Browser.self) private var browser
     let url: URL
+    var title: String?
     var size: CGFloat = 16
     @State private var image: NSImage?
 
+    private struct Lookup: Equatable {
+        var host: String
+        var revision: Int
+    }
+
     var body: some View {
-        SiteIcon(image: image, title: url.displayHost, size: size)
-            .task(id: url.displayHost) { image = await browser.icons.stored(url.displayHost) }
+        // Once an icon is found, later arrivals for other sites no longer matter.
+        SiteIcon(image: image, title: title ?? url.displayHost, size: size)
+            .task(id: Lookup(host: url.displayHost, revision: image == nil ? browser.icons.revision : -1)) {
+                image = await browser.icons.stored(url.displayHost) ?? image
+            }
     }
 }
 

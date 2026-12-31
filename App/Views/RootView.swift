@@ -18,6 +18,25 @@ struct RootView: View {
     }
 
     var body: some View {
+        // Fixing the size here keeps wide content in one panel from pushing the others out of the window.
+        GeometryReader { proxy in
+            content.frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+        .tint(window.tint)
+        .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }
+        .sheet(isPresented: Bindable(Welcome.shared)[isPresentedIn: window.id]) { WelcomeView(window: window).tint(window.tint) }
+        .onChange(of: window.isSidebarShown || isTop, initial: true) { _, isShown in
+            (window.controller?.window as? BrowserWindow)?.areControlsVisible = isShown
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let pages = urls.filter { $0.isWeb || $0.isFileURL }
+            for url in pages { window.open(url, in: .newTab) }
+            return !pages.isEmpty
+        }
+    }
+
+    private var content: some View {
         ZStack(alignment: .topLeading) {
             Backdrop(tint: window.tint)
             PageArea(window: window, insets: insets)
@@ -32,18 +51,6 @@ struct RootView: View {
             }
             chrome
             overlays
-        }
-        .ignoresSafeArea()
-        .tint(window.tint)
-        .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }
-        .sheet(isPresented: Bindable(Welcome.shared)[isPresentedIn: window.id]) { WelcomeView(window: window).tint(window.tint) }
-        .onChange(of: window.isSidebarShown || isTop, initial: true) { _, isShown in
-            (window.controller?.window as? BrowserWindow)?.areControlsVisible = isShown
-        }
-        .dropDestination(for: URL.self) { urls, _ in
-            let pages = urls.filter { $0.isWeb || $0.isFileURL }
-            for url in pages { window.open(url, in: .newTab) }
-            return !pages.isEmpty
         }
     }
 

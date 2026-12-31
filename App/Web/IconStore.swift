@@ -1,11 +1,15 @@
 import AppKit
 import CryptoKit
+import Observation
 
 /// Finds, shrinks and caches website icons.
+@Observable
 final class IconStore {
-    private let memory = NSCache<NSString, NSImage>()
-    private let folder: URL
-    private let session: URLSession
+    /// Counts up when an icon arrives, so views that had none look again.
+    private(set) var revision = 0
+    @ObservationIgnored private let memory = NSCache<NSString, NSImage>()
+    @ObservationIgnored private let folder: URL
+    @ObservationIgnored private let session: URLSession
 
     init(folder: URL) {
         self.folder = folder
@@ -33,6 +37,7 @@ final class IconStore {
         for url in urls {
             guard let data = await load(url), let small = await Self.shrink(data), let image = NSImage(data: small) else { continue }
             if remember {
+                if cached(host) == nil { revision += 1 }
                 memory.setObject(image, forKey: host as NSString)
                 await Self.write(small, to: file(for: host))
             }

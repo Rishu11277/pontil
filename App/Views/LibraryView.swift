@@ -22,16 +22,20 @@ struct LibraryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Picker("Section", selection: Binding(get: { section }, set: { window.library = $0 })) {
+                let sections = Picker("Section", selection: Binding(get: { section }, set: { window.library = $0 })) {
                     ForEach(LibrarySection.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    sections.pickerStyle(.segmented).fixedSize()
+                    sections.pickerStyle(.menu).fixedSize()
+                }
                 Spacer(minLength: 0)
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search \(section.title.lowercased())", text: $query).textFieldStyle(.plain)
                 }
-                .padding(.horizontal, 12).frame(width: 210, height: 32).background(.primary.opacity(0.06), in: .capsule)
+                .padding(.horizontal, 12).frame(minWidth: 110, maxWidth: 210).frame(height: 32).background(.primary.opacity(0.06), in: .capsule)
                 Button("Close", systemImage: "xmark") { withAnimation(Theme.quick) { window.library = nil } }.buttonStyle(QuietButtonStyle())
             }
             .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
@@ -106,7 +110,7 @@ private struct HistoryList: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                         ForEach(days, id: \.day) { group in
-                            Text(group.day.formatted(.relative(presentation: .named, unitsStyle: .wide)).capitalized == "Today" || Calendar.current.isDateInToday(group.day) ? "Today" : Calendar.current.isDateInYesterday(group.day) ? "Yesterday" : group.day.formatted(date: .complete, time: .omitted))
+                            Text(Self.name(of: group.day))
                                 .font(.headline).padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 6)
                             ForEach(group.entries) { entry in
                                 PageRow(
@@ -131,6 +135,12 @@ private struct HistoryList: View {
             entries = (found ?? []).sorted { $0.lastVisit > $1.lastVisit }
             reachedEnd = (found?.count ?? 0) < 150
         }
+    }
+
+    private static func name(of day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Today" }
+        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(date: .complete, time: .omitted)
     }
 
     private func loadMore() async {

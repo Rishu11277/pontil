@@ -427,6 +427,97 @@ import WebKit
         browser.remove(space)
     }
 
+    // MARK: Real input
+
+    private func click(_ window: WindowModel, x: CGFloat, y: CGFloat) throws {
+        let host = try #require(window.controller?.window)
+        let spot = NSPoint(x: x, y: host.frame.height - y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            NSApp.sendEvent(event)
+        }
+    }
+
+    private func press(_ window: WindowModel, _ key: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws {
+        let host = try #require(window.controller?.window)
+        host.makeKeyAndOrderFront(nil)
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try #require(NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            NSApp.sendEvent(event)
+        }
+    }
+
+    @Test func buttonsBesideTheWindowControlsTakeClicks() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        try await Task.sleep(for: .milliseconds(500))
+        // The row holds, from the right edge: forward, back and the sidebar button, 30 points apart.
+        let right = Theme.margin + window.sidebarWidth - 10 - 14
+        try click(window, x: right - 60, y: Theme.margin + 20)
+        try await until("the sidebar hides") { !window.isSidebarVisible }
+        let host = try #require(window.controller?.window)
+        try await until("the window buttons hide with it") { host.standardWindowButton(.closeButton)?.isHidden == true }
+        window.toggleSidebar()
+        try await until("they come back") { host.standardWindowButton(.closeButton)?.isHidden == false }
+        try await Task.sleep(for: .milliseconds(500))
+        try click(window, x: 90, y: Theme.margin + 6 + 28 + 10 + 17)
+        try await until("the address opens the command bar") { window.commandBar != nil }
+        window.hideCommandBar()
+    }
+
+    @Test func keyboardShortcutsWork() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        try press(window, "t", .command, code: 17)
+        try await until("⌘T opens the command bar") { window.commandBar != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        window.commandBar?.text = page("notes.html").absoluteString
+        try press(window, "\r", code: 36)
+        try await until("Return opens the page") { window.commandBar == nil && window.tabs.count == 2 }
+        try await loaded(#require(window.currentTab), "Notes")
+        try press(window, "1", .command, code: 18)
+        #expect(window.currentTab === tab)
+        try press(window, "\t", .control, code: 48)
+        #expect(window.currentTab !== tab)
+        try press(window, "f", .command, code: 3)
+        #expect(window.find != nil)
+        #expect(window.dismissTopmost())
+        try press(window, "w", .command, code: 13)
+        #expect(window.tabs.count == 1)
+    }
+
+    @Test func layoutsFitSmallWindows() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        let host = try #require(window.controller?.window)
+        host.setContentSize(NSSize(width: 620, height: 420))
+        for section in LibrarySection.allCases {
+            window.library = section
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        window.library = nil
+        for layout in SharedSettings.Layout.allCases {
+            for frame in SharedSettings.PageFrame.allCases {
+                browser.settings.layout = layout
+                browser.settings.pageFrame = frame
+                try await Task.sleep(for: .milliseconds(150))
+                let view = try #require(tab.webView)
+                let shown = view.convert(view.bounds, to: nil)
+                #expect(host.contentView!.frame.insetBy(dx: -1, dy: -1).contains(shown), "\(layout) \(frame)")
+                #expect(shown.width > 250)
+            }
+        }
+        browser.settings = SharedSettings()
+    }
+
     @Test func opensInterfaceQuickly() async throws {
         let window = try await newWindow()
         defer { close(window) }

@@ -259,7 +259,7 @@ private struct AppearanceSettings: View {
                 Text("Float in a rounded frame").tag(SharedSettings.PageFrame.floating)
                 Text("Fill the window").tag(SharedSettings.PageFrame.edgeToEdge)
             }
-            LabeledContent("Corners") { Slider(value: $browser.settings.roundness, in: 0...1) { EmptyView() } minimumValueLabel: { Image(systemName: "square") } maximumValueLabel: { Image(systemName: "app") }.frame(width: 260) }
+            LabeledContent("Corners") { Slider(value: $browser.settings.roundness, in: 0...1) { EmptyView() } minimumValueLabel: { Text("Square") } maximumValueLabel: { Text("Round") }.font(.callout).frame(width: 300) }
             Picker("Spacing", selection: $browser.settings.density) {
                 Text("Compact").tag(SharedSettings.Density.compact)
                 Text("Regular").tag(SharedSettings.Density.regular)

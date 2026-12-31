@@ -74,8 +74,8 @@ struct AddressPill: View {
                 HStack(spacing: 7) {
                     if let tab, tab.url != nil {
                         Image(systemName: symbol(for: tab)).font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tab.isSecure || tab.url?.isWeb != true ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
-                            .help(tab.isSecure ? "Encrypted connection" : "Not encrypted")
+                            .foregroundStyle(tab.isExposed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            .help(tab.isExposed ? "Not encrypted" : "Secure")
                         Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
                             .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
                     } else {
@@ -117,7 +117,7 @@ struct AddressPill: View {
         guard let url = tab.url else { return "globe" }
         if url.isFileURL { return "doc" }
         if !url.isWeb { return "puzzlepiece.extension" }
-        return tab.isSecure || url.scheme == "https" ? "lock.fill" : "lock.open.fill"
+        return tab.isExposed ? "lock.open.fill" : tab.isLocal ? "desktopcomputer" : "lock.fill"
     }
 }
 
@@ -167,7 +167,7 @@ private struct PinTile: View {
         let isCurrent = tab != nil && tab === window.currentTab
         Button { window.open(pin) } label: {
             Group {
-                if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title, size: 20) } else { AddressIcon(url: pin.url, size: 20) }
+                if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title, size: 20) } else { AddressIcon(url: pin.url, title: pin.title, size: 20) }
             }
             .frame(maxWidth: .infinity).frame(height: 40)
             .background(.primary.opacity(isCurrent ? 0.16 : isHovered ? 0.11 : 0.06), in: .rect(cornerRadius: Theme.radius(15)))

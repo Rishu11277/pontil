@@ -121,6 +121,12 @@ final class Tab: NSObject, Identifiable {
     }
     var isBookmarked: Bool { Browser.shared.isBookmarked(url) }
     var host: String { url?.displayHost ?? "" }
+    var isLocal: Bool { url?.scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host.hasSuffix(".localhost") || host.hasSuffix(".local")) }
+    /// Whether others on the network could read or change this page.
+    var isExposed: Bool {
+        guard let url, url.isWeb, !isLocal, failure == nil else { return false }
+        return url.scheme == "http" || (!isSecure && !isLoading && webView != nil)
+    }
 
     // MARK: Life cycle
 

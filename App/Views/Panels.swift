@@ -97,7 +97,8 @@ struct PageControls: View {
 
     private var connection: String {
         guard tab.url?.isWeb == true else { return "Not a website" }
-        return tab.isSecure ? "Encrypted connection" : "Not encrypted. Don't enter passwords here."
+        if tab.isLocal { return "On this Mac or your network" }
+        return tab.isExposed ? "Not encrypted. Don't enter passwords here." : "Encrypted connection"
     }
 
     private var blocking: String {
@@ -225,7 +226,7 @@ struct AssistantPanel: View {
         let assistant = window.assistant
         VStack(spacing: 12) {
             HStack {
-                Label("Ask This Page", systemImage: "sparkle.magnifyingglass").font(.headline)
+                Label("Ask This Page", systemImage: "sparkles").font(.headline)
                 Spacer()
                 if !assistant.messages.isEmpty { Button("Start Over", systemImage: "arrow.counterclockwise") { assistant.reset() }.help("Start over") }
                 Button("Close", systemImage: "xmark") { window.toggleAssistant() }.help("Close")

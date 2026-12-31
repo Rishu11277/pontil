@@ -7,7 +7,7 @@ final class BrowserWindow: NSWindow {
     weak var model: WindowModel?
     /// Where the close button's center sits, measured from the window's top left corner.
     var controlsOrigin = CGPoint(x: 28, y: 28) { didSet { placeControls() } }
-    var areControlsVisible = true { didSet { if areControlsVisible != oldValue { fadeControls() } } }
+    var areControlsVisible = true { didSet { showControls() } }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let combo = KeyCombo(event: event) else { return super.performKeyEquivalent(with: event) }
@@ -52,12 +52,8 @@ final class BrowserWindow: NSWindow {
         }
     }
 
-    private func fadeControls() {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            for button in controls { button.animator().alphaValue = areControlsVisible ? 1 : 0 }
-        }
-        for button in controls { button.isEnabled = areControlsVisible }
+    private func showControls() {
+        for button in controls { button.isHidden = !areControlsVisible }
     }
 }
 
@@ -83,6 +79,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 560, height: 380)
         window.collectionBehavior = [.fullScreenPrimary, .managed]
         window.tabbingMode = .disallowed
+        // An empty toolbar gives the window macOS's softest corners. Its items would sit where our glass does.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
         if model.isPrivate { window.appearance = NSAppearance(named: .darkAqua) }
 
         let host = NSHostingView(rootView: RootView(window: model).environment(Browser.shared))
