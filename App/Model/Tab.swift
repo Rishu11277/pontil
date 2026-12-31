@@ -204,7 +204,7 @@ final class Tab: NSObject, Identifiable {
 
     private func observe(_ view: WKWebView) {
         // WebKit reports these on the main thread. The checked closures below rely on that.
-        func watch<Value>(_ path: KeyPath<WKWebView, Value>, _ update: @escaping (Tab, WKWebView) -> Void) {
+        func watch<Value>(_ path: KeyPath<WKWebView, Value>, _ update: @escaping @MainActor @Sendable (Tab, WKWebView) -> Void) {
             observers.append(
                 view.observe(path, options: [.initial]) { [weak self] view, _ in
                     MainActor.assumeIsolated {
