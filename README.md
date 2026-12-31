@@ -77,14 +77,7 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 - **Some Chrome extensions.** WebKit supports most of the extension system, but not all of it.
 - **Sync cookies.** You sign in to each website once per Mac, as in Chrome.
 
-## Build it yourself
-
-You need Xcode 26 or later.
-
-```
-git clone https://github.com/Rishu11277/pontil
-open pontil/Pontil.xcodeproj
-```
+## What's in this repository
 
 | Folder | What's inside |
 |---|---|
@@ -95,20 +88,8 @@ open pontil/Pontil.xcodeproj
 
 GitHub Actions builds and tests every change on macOS 26. To publish a new version, raise `MARKETING_VERSION` in the project, then run the Release workflow from the Actions tab.
 
-## Run your own sync server
-
-The server fits in Cloudflare's free plan.
-
-```
-cd server
-npm install
-npx wrangler login
-npx wrangler d1 create pontil-sync   # paste the id it prints into wrangler.jsonc
-npm run deploy
-```
-
-Then enter its address in Pontil under Settings › Account and Sync › Server. Set `INVITE_CODE` in `wrangler.jsonc` if only people with a code should be able to join.
-
 ## License
 
-[MIT](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.md) for Readability and the block lists.
+**All rights reserved.** Pontil is not open source. You may install and run the official app, unchanged, for your own personal use. You may not copy, change, build, share or reuse any part of it without written permission. The full terms are in [LICENSE](LICENSE).
+
+Readability and the block lists belong to others and keep [their own licenses](THIRD-PARTY-NOTICES.md).

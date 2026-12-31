@@ -15,3 +15,7 @@ To check your download, compare it with the `.sha256` file:
 ```
 shasum -a 256 -c Pontil-*.dmg.sha256
 ```
+
+**License**
+
+All rights reserved. The app is for personal, non-commercial use. See [LICENSE](https://github.com/Rishu11277/pontil/blob/main/LICENSE).

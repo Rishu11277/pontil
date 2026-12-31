@@ -1,0 +1,75 @@
+PONTIL LICENSE
+
+Copyright (c) 2026 Rishik Goenka. All rights reserved.
+
+"Pontil" means everything in this repository and in the Pontil app, including
+source code, designs, icons, images, text, the name Pontil, and the sync server.
+"The Owner" means Rishik Goenka.
+
+Pontil is not open source. Its source code can be seen, but no right to use it
+is given. Every right that is not clearly given below is kept by the Owner.
+
+1. WHAT YOU MAY DO
+
+You may, for as long as you follow this license:
+
+  a. download the official Pontil app from the releases page of this repository,
+     and install and run it, unchanged, on Macs that you own or control, for your
+     own personal and non-commercial use;
+  b. use the official Pontil sync service with that app; and
+  c. read this repository on GitHub, and do there only what GitHub's Terms of
+     Service let its users do with any public repository.
+
+These permissions are personal to you. They cannot be sold, shared or passed on,
+and the Owner may end them at any time.
+
+2. WHAT YOU MAY NOT DO
+
+Without written permission from the Owner given beforehand, you may not, in whole
+or in part:
+
+  a. copy, publish, share, host, mirror, sell, rent, lend or sublicense Pontil;
+  b. change, translate or adapt Pontil, or make anything based on it;
+  c. build, compile or run Pontil from its source code, or deploy its server;
+  d. use any of its code, designs or text in another product, project or service;
+  e. use Pontil for a business or to make money;
+  f. decompile, disassemble or reverse engineer the app;
+  g. use Pontil to train, test or improve an artificial intelligence or machine
+     learning system, or put it in a dataset;
+  h. use the name Pontil, its icon or its appearance for anything else, or suggest
+     that the Owner endorses you; or
+  i. remove or change any copyright notice or this license.
+
+If the law where you live gives you a right that a license cannot take away, this
+license does not limit that right.
+
+3. WORK BY OTHERS
+
+Some parts belong to other people and are under their own licenses, listed in
+THIRD-PARTY-NOTICES.md. Those licenses apply to those parts, and nothing here
+limits the rights they give you.
+
+4. SUGGESTIONS
+
+If you send the Owner code, ideas or other suggestions for Pontil, the Owner may
+use them in any way, without payment or credit to you.
+
+5. ENDING
+
+Your permissions end at once if you break this license. You must then stop using
+Pontil and delete every copy you have. Sections 2 to 7 still apply afterwards.
+
+6. NO WARRANTY
+
+PONTIL IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, TITLE AND NONINFRINGEMENT. THE OWNER DOES NOT PROMISE THAT IT
+IS SECURE, FREE OF ERRORS OR ALWAYS AVAILABLE, OR THAT DATA WILL NOT BE LOST.
+
+7. LIMIT OF LIABILITY
+
+AS FAR AS THE LAW ALLOWS, THE OWNER IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY OF ANY KIND, INCLUDING LOST DATA, LOST PROFITS AND INDIRECT DAMAGES,
+ARISING FROM PONTIL OR ITS USE, EVEN IF TOLD THAT THEY WERE POSSIBLE.
+
+To ask for permission, contact the Owner through https://github.com/Rishu11277.

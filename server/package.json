@@ -2,6 +2,7 @@
   "name": "pontil-sync",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "End-to-end encrypted sync for the Pontil browser, on Cloudflare Workers and D1.",
   "scripts": {

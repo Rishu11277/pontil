@@ -1,6 +1,6 @@
 # Third-party notices
 
-Pontil itself is under the [MIT License](LICENSE). It also relies on the work below.
+Pontil itself is [all rights reserved](LICENSE). It also relies on the work below, which stays under its own licenses.
 
 ## Readability
 
