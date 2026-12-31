@@ -322,7 +322,10 @@ import WebKit
         let display = "return getComputedStyle(document.getElementById('promo')).display"
         try await until("it is hidden") { (try? await script(tab, display)) as? String == "none" }
         tab.reload()
-        try await until("it stays hidden") { !tab.isLoading && (try? await script(tab, display)) as? String == "none" }
+        try await until("it stays hidden") {
+            let now = (try? await script(tab, display)) as? String
+            return !tab.isLoading && now == "none"
+        }
         #expect(tab.ownRulesHere.count == 1)
         tab.showHiddenAgain()
         try await until("it comes back") { (try? await script(tab, display)) as? String == "block" }
@@ -589,7 +592,10 @@ import WebKit
         _ = try await script(tab, "window.isOld = true")
         // Reload is the last button in the row: 4 points from the sidebar's edge and 28 wide.
         try click(window, x: Theme.margin + window.sidebarWidth - 4 - 14, y: Theme.margin + Theme.control / 2)
-        try await until("the page reloads") { !tab.isLoading && (try? await script(tab, "return window.isOld === true")) as? Bool == false }
+        try await until("the page reloads") {
+            let isOld = (try? await script(tab, "return window.isOld === true")) as? Bool
+            return !tab.isLoading && isOld == false
+        }
         window.toggleSidebar()
         let host = try #require(window.controller?.window)
         try await until("the window buttons hide with it") { host.standardWindowButton(.closeButton)?.isHidden == true }
