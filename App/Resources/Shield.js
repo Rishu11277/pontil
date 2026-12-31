@@ -645,9 +645,238 @@ function pontilShield(calls) {
     onReady(() => { run(); if (isStaying || !when) onChanges(run, true); }, start);
   }
 
+  // ---- Stand-ins for blocked files
+
+  // Some pages stop working, or complain, when an ad or statistics file is missing. These answer in its place and do nothing.
+  const silence = "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQgAAAAAAAAAAAAAAA==";
+  const noVideoAds = '<VAST version="4.0"></VAST>', noAdBreaks = '<vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0"></vmap:VMAP>';
+  /// Defines a global only if the page has none, so real code always wins.
+  const provide = (name, value) => { if (page[name] === undefined || page[name] === null) try { page[name] = value; } catch {} };
+  const call = (run, ...args) => { if (typeof run === "function") later(() => { try { run(...args); } catch (error) { console.error(error); } }, 1); };
+  /// An object on which every method exists and returns the object itself.
+  function chainable(known = {}) {
+    const self = new Proxy(function () {}, {
+      get: (_, key) => (key in known ? known[key] : key === Symbol.toPrimitive ? () => "" : key === "then" || typeof key === "symbol" ? undefined : () => self),
+      set: (_, key, value) => { known[key] = value; return true; },
+      apply: () => self,
+    });
+    return self;
+  }
+  const standIns = {
+    analytics() {
+      const tracker = chainable({ get: () => "", send: nothing });
+      const ga = function (...args) {
+        const last = args.at(-1);
+        if (typeof last === "function") return call(last, tracker);
+        if (last && typeof last === "object") call(last.hitCallback);
+      };
+      Object.assign(ga, { create: () => tracker, getByName: () => tracker, getAll: () => [tracker], remove: nothing, loaded: true });
+      const name = typeof page.GoogleAnalyticsObject === "string" ? page.GoogleAnalyticsObject : "ga", waiting = page[name]?.q;
+      page[name] = ga;
+      if (Array.isArray(waiting)) for (const args of waiting) ga(...args);
+      page._gaq = { push: (...items) => { for (const item of items) if (typeof item === "function") call(item); } };
+      provide("_gat", chainable());
+    },
+    tagManager() {
+      const layer = (page.dataLayer ??= []);
+      if (typeof layer.push !== "function" || layer.pontil) return;
+      const answer = (item) => { if (item && typeof item === "object") { call(item.eventCallback); const last = item[2]; if (last && typeof last === "object") { call(last.event_callback); if (item[0] === "get") call(item[3], ""); } } };
+      const push = layer.push.bind(layer);
+      layer.push = (...items) => { items.forEach(answer); return push(...items); };
+      layer.pontil = true;
+      layer.forEach(answer);
+      provide("google_tag_manager", {});
+    },
+    adsense() {
+      page.adsbygoogle = { loaded: true, length: 0, push: nothing };
+      onReady(() => { for (const slot of all(".adsbygoogle")) { slot.dataset.adsbygoogleStatus = "done"; slot.dataset.adStatus = "unfilled"; } });
+    },
+    publisherTag() {
+      const listeners = new Map();
+      const service = chainable({
+        addEventListener(name, run) { listeners.set(name, [...(listeners.get(name) ?? []), run]); return service; },
+        getSlots: () => [...slots.values()], getTargeting: () => [], getTargetingKeys: () => [], isInitialLoadDisabled: () => false, enableServices: nothing, refresh: nothing,
+      });
+      const slots = new Map();
+      const slot = (path, size, id) => {
+        const made = chainable({ getAdUnitPath: () => path, getSlotElementId: () => id ?? "", getTargeting: () => [], getTargetingKeys: () => [], getSizes: () => [], getResponseInformation: () => null, getHtml: () => "", getOutOfPage: () => false });
+        slots.set(id, made);
+        return made;
+      };
+      const display = (id) => {
+        const target = typeof id === "string" ? id : id?.getSlotElementId?.() ?? id?.id, found = slots.get(target);
+        for (const name of ["slotRequested", "slotResponseReceived", "slotRenderEnded"]) for (const run of listeners.get(name) ?? []) call(run, { slot: found, isEmpty: true, size: null, serviceName: "publisher_ads" });
+      };
+      const waiting = page.googletag?.cmd ?? [];
+      const tag = chainable({
+        apiReady: true, pubadsReady: true, pubads: () => service, companionAds: () => service, content: () => service, defineSlot: slot, defineOutOfPageSlot: (path, id) => slot(path, [], id),
+        display, enableServices: nothing, destroySlots: () => true, getVersion: () => "1", sizeMapping: () => chainable({ build: () => [] }), setConfig: nothing, getConfig: () => ({}),
+        enums: { OutOfPageFormat: {}, TrafficSource: {} }, cmd: { push: (...items) => { items.forEach((item) => call(item)); return items.length; } },
+      });
+      page.googletag = tag;
+      if (Array.isArray(waiting)) waiting.forEach((item) => call(item));
+    },
+    amazon() {
+      page.apstag = { init: (_, run) => call(run), fetchBids: (_, run) => call(run, []), setDisplayBids: nothing, targetingKeys: () => [], renderImp: nothing, _Q: [] };
+    },
+    prebid() {
+      provide("canRunAds", true);
+      provide("isAdBlockActive", false);
+      const que = { push: (item) => call(item) }, waiting = page.pbjs?.que ?? [];
+      page.pbjs ??= chainable({ requestBids: (request) => call(request?.bidsBackHandler, {}, false), getAdserverTargeting: () => ({}), getBidResponses: () => ({}), que, cmd: que });
+      if (Array.isArray(waiting)) waiting.forEach((item) => call(item));
+    },
+    beacon() { page.COMSCORE = { purge: () => { page._comscore = []; }, beacon: nothing }; },
+    recommendations() { page.OBR = chainable({ extern: chainable() }); },
+    optimizely() { page.optimizely = { push: nothing, get: () => undefined }; },
+    sensors() { page.sensorsDataAnalytic201505 = chainable({ init: nothing, quick: () => "", track: nothing }); },
+    fingerprint() {
+      const id = "00000000000000000000000000000000";
+      const Print = function () {};
+      Print.get = (settings, run) => call(run ?? settings, []);
+      Print.getPromise = () => Promise.resolve([]);
+      Print.x64hash128 = () => id;
+      Print.prototype.get = (settings, run) => call(run ?? settings, id, []);
+      page.Fingerprint2 = page.Fingerprint = Print;
+    },
+    /// Google's video ad kit. Players wait for it before they start, so it reports that there is nothing to show.
+    videoAds() {
+      const Emitter = class {
+        #heard = new Map();
+        addEventListener(types, run, _, scope) { for (const type of [].concat(types)) this.#heard.set(type, [...(this.#heard.get(type) ?? []), [run, scope]]); }
+        removeEventListener(types, run) { for (const type of [].concat(types)) this.#heard.set(type, (this.#heard.get(type) ?? []).filter(([other]) => other !== run)); }
+        emit(event) { for (const [run, scope] of this.#heard.get(event.type) ?? []) try { typeof run === "function" ? run.call(scope ?? this, event) : run?.handleEvent?.(event); } catch (error) { console.error(error); } }
+      };
+      const same = (...names) => Object.fromEntries(names.map((name) => [name, name.replace(/_([a-z])/gi, (_, letter) => letter.toUpperCase())]));
+      const EventTypes = {
+        AD_BREAK_READY: "adBreakReady", AD_BUFFERING: "adBuffering", AD_CAN_PLAY: "adCanPlay", AD_METADATA: "adMetadata", AD_PROGRESS: "adProgress", ALL_ADS_COMPLETED: "allAdsCompleted", CLICK: "click", COMPLETE: "complete",
+        CONTENT_PAUSE_REQUESTED: "contentPauseRequested", CONTENT_RESUME_REQUESTED: "contentResumeRequested", DURATION_CHANGE: "durationChange", EXPANDED_CHANGED: "expandedChanged", FIRST_QUARTILE: "firstQuartile", IMPRESSION: "impression",
+        INTERACTION: "interaction", LINEAR_CHANGED: "linearChanged", LOADED: "loaded", LOG: "log", MIDPOINT: "midpoint", PAUSED: "pause", RESUMED: "resume", SKIPPABLE_STATE_CHANGED: "skippableStateChanged", SKIPPED: "skip", STARTED: "start",
+        THIRD_QUARTILE: "thirdQuartile", USER_CLOSE: "userClose", VIDEO_CLICKED: "videoClicked", VIDEO_ICON_CLICKED: "videoIconClicked", VIEWABLE_IMPRESSION: "viewable_impression", VOLUME_CHANGED: "volumeChange", VOLUME_MUTED: "mute",
+      };
+      class AdEvent { static Type = EventTypes; constructor(type) { this.type = type; } getAd() { return ad; } getAdData() { return {}; } preventDefault() {} stopPropagation() {} }
+      class AdError extends Error {
+        static ErrorCode = { ADS_REQUEST_NETWORK_ERROR: 1012, FAILED_TO_REQUEST_ADS: 1005, UNKNOWN_AD_RESPONSE: 1010, VAST_EMPTY_RESPONSE: 1009, VIDEO_PLAY_ERROR: 400 };
+        static Type = { AD_LOAD: "adLoadError", AD_PLAY: "adPlayError" };
+        constructor(type = "adLoadError", code = 1009, _, message = "The VAST response document is empty.") { super(message); this.type = type; this.code = code; }
+        getErrorCode() { return this.code; } getType() { return this.type; } getMessage() { return this.message; } getVastErrorCode() { return 303; } getInnerError() { return null; } toString() { return `AdError ${this.code}: ${this.message}`; }
+      }
+      class AdErrorEvent { static Type = { AD_ERROR: "adError" }; type = "adError"; constructor(error) { this.error = error; } getError() { return this.error ?? new AdError(); } getUserRequestContext() { return {}; } }
+      class AdsManagerLoadedEvent { static Type = { ADS_MANAGER_LOADED: "adsManagerLoaded" }; type = "adsManagerLoaded"; constructor(context) { this.context = context; } getAdsManager() { return new AdsManager(); } getUserRequestContext() { return this.context; } }
+      const ad = chainable({
+        getAdId: () => "", getAdPodInfo: () => ({ getAdPosition: () => 1, getIsBumper: () => false, getMaxDuration: () => -1, getPodIndex: () => 0, getTimeOffset: () => 0, getTotalAds: () => 1 }), getAdSystem: () => "", getCompanionAds: () => [], getDuration: () => 0,
+        getHeight: () => 0, getWidth: () => 0, getMediaUrl: () => null, getTitle: () => "", getWrapperAdIds: () => [], getWrapperAdSystems: () => [], isLinear: () => true, isSkippable: () => true, getUniversalAdIds: () => [], getSkipTimeOffset: () => -1,
+      });
+      class AdsManager extends Emitter {
+        #volume = 1;
+        #isDone = false;
+        collapse() {} configureAdsManager() {} destroy() { this.#isDone = true; } discardAdBreak() {} expand() {} focus() {} pause() {} resume() {} resize() {} skip() {} updateAdsRenderingSettings() {}
+        getAdSkippableState() { return false; } getCuePoints() { return []; } getCurrentAd() { return ad; } getRemainingTime() { return 0; } isCustomClickTrackingUsed() { return false; } isCustomPlaybackUsed() { return false; }
+        getVolume() { return this.#volume; } setVolume(value) { this.#volume = value; } stop() {}
+        init() { if (!this.#isDone) later(() => this.emit(new AdEvent(EventTypes.LOADED)), 1); }
+        start() {
+          const { AD_BUFFERING: buffering, STARTED: started, IMPRESSION: impression, COMPLETE: complete, ALL_ADS_COMPLETED: all, CONTENT_PAUSE_REQUESTED: pause, CONTENT_RESUME_REQUESTED: resume } = EventTypes;
+          later(() => { for (const type of [pause, buffering, started, impression, complete, all, resume]) if (!this.#isDone) this.emit(new AdEvent(type)); }, 1);
+        }
+      }
+      class AdsLoader extends Emitter {
+        #settings = new ImaSdkSettings();
+        contentComplete() {} destroy() {} getSettings() { return this.#settings; } getVersion() { return "3.600.0"; }
+        requestAds(_, context) { later(() => this.emit(new AdsManagerLoadedEvent(context)), 1); }
+      }
+      class ImaSdkSettings {
+        #kept = {};
+        static CompanionBackfillMode = { ALWAYS: "always", ON_MASTER_AD: "on_master_ad" };
+        static VpaidMode = { DISABLED: 0, ENABLED: 1, INSECURE: 2 };
+        getCompanionBackfill() { return "always"; } getDisableCustomPlaybackForIOS10Plus() { return false; } getDisabledFlashAds() { return true; } getFeatureFlags() { return {}; } getLocale() { return this.#kept.locale ?? "en"; } getNumRedirects() { return 4; }
+        getPlayerType() { return this.#kept.type ?? ""; } getPlayerVersion() { return this.#kept.version ?? ""; } getPpid() { return ""; } getSessionId() { return ""; } getVpaidMode() { return 0; } isCookiesEnabled() { return true; } isVpaidAdapter() { return false; }
+        setLocale(value) { this.#kept.locale = value; } setPlayerType(value) { this.#kept.type = value; } setPlayerVersion(value) { this.#kept.version = value; }
+        setAutoPlayAdBreaks() {} setCompanionBackfill() {} setCookiesEnabled() {} setDisableCustomPlaybackForIOS10Plus() {} setDisableFlashAds() {} setFeatureFlags() {} setIsVpaidAdapter() {} setNumRedirects() {} setPpid() {} setSessionId() {} setVpaidAllowed() {} setVpaidMode() {}
+      }
+      class AdDisplayContainer { constructor(place) { if (place instanceof Element) place.append(document.createElement("div")); } destroy() {} initialize() {} }
+      class AdsRequest { setAdWillAutoPlay() {} setAdWillPlayMuted() {} setContinuousPlayback() {} }
+      const plain = () => class {}, ima = {
+        AdCuePoints: { PREROLL: 0, POSTROLL: -1 }, AdDisplayContainer, AdError, AdErrorEvent, AdEvent, AdPodInfo: plain(), AdProgressData: plain(), AdsLoader, AdsManager, AdsManagerLoadedEvent, AdsRenderingSettings: plain(), AdsRequest, ImaSdkSettings, settings: new ImaSdkSettings(),
+        CompanionAdSelectionSettings: class { static CreativeType = { ALL: "All", FLASH: "Flash", IMAGE: "Image" }; static ResourceType = { ALL: "All", HTML: "Html", IFRAME: "IFrame", STATIC: "Static" }; static SizeCriteria = { IGNORE: "IgnoreSize", SELECT_EXACT_MATCH: "SelectExactMatch", SELECT_NEAR_MATCH: "SelectNearMatch", SELECT_FLUID: "SelectFluid" }; },
+        UiElements: { AD_ATTRIBUTION: "adAttribution", COUNTDOWN: "countdown" }, OmidAccessMode: same("DOMAIN", "FULL", "LIMITED"), OmidVerificationVendor: { OTHER: 1 }, UniversalAdIdInfo: plain(), ViewMode: { FULLSCREEN: "fullscreen", NORMAL: "normal" }, VERSION: "3.600.0",
+        dai: { api: chainable() },
+      };
+      page.google = page.google ?? {};
+      if (!page.google.ima?.AdsLoader) page.google.ima = ima;
+    },
+  };
+  const standInNames = [
+    [/google-analytics|analytics\.js|ga\.js/, "analytics"], [/gtm\.js|gtag|googletagmanager/, "tagManager"], [/adsbygoogle/, "adsense"], [/gpt/, "publisherTag"], [/apstag|amazon_ads/, "amazon"], [/prebid/, "prebid"],
+    [/beacon/, "beacon"], [/outbrain/, "recommendations"], [/optimizely/, "optimizely"], [/sensors/, "sensors"], [/fingerprint/, "fingerprint"], [/google-ima/, "videoAds"],
+  ];
+  /// Files that many sites depend on. The rest come from the lists, for the sites that need them.
+  const commonFiles = [
+    [/^https?:\/\/(www\.|ssl\.)?google-analytics\.com\/(analytics|ga)\.js/, "google-analytics"], [/^https?:\/\/www\.googletagmanager\.com\/(gtm|gtag\/js)/, "gtm.js"], [/^https?:\/\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/, "adsbygoogle"],
+    [/^https?:\/\/(www\.googletagservices|securepubads\.g\.doubleclick|pagead2\.googlesyndication)\.(com|net)\/tag\/js\/gpt\.js/, "gpt"], [/^https?:\/\/c\.amazon-adsystem\.com\/aax2\/(apstag|amzn_ads)\.js/, "apstag"], [/^https?:\/\/(s?b)\.scorecardresearch\.com\/(beacon|cs)/, "beacon"],
+    [/^https?:\/\/widgets\.outbrain\.com\/outbrain\.js/, "outbrain"], [/^https?:\/\/imasdk\.googleapis\.com\/js\/sdkloader\/ima3(_debug)?\.js/, "google-ima"],
+  ];
+  function run(name) {
+    if (name === "fuckadblock.js-3.2.0") return fixes["prevent-fab"]();
+    if (/^nobab|^bab-/.test(name)) return fixes["prevent-bab"]();
+    if (/^popads/.test(name)) return fixes["popads-dummy"]();
+    const found = standInNames.find(([test]) => test.test(name));
+    if (found) try { standIns[found[1]](); } catch {}
+  }
+  /// When a blocked file reports an error, its stand-in runs and the page hears that the file arrived.
+  function answerBlockedFiles(rules) {
+    const answered = new WeakSet();
+    page.addEventListener("error", (event) => {
+      const node = event.target;
+      if (!(node instanceof HTMLElement) || answered.has(node)) return;
+      const source = node.currentSrc || node.src || node.href || node.data;
+      if (!source) return;
+      const kind = { SCRIPT: "script", IMG: "image", LINK: "style-sheet", IFRAME: "child-document", VIDEO: "media", AUDIO: "media", SOURCE: "media", OBJECT: "other" }[node.tagName];
+      const rule = rules.find((rule) => (rule.types.length === 0 || rule.types.includes(kind)) && rule.address.test(source));
+      if (!rule) return;
+      answered.add(node);
+      event.stopImmediatePropagation();
+      if (kind === "script") run(rule.answer);
+      if (kind === "media") {
+        const player = node.closest("video, audio");
+        if (player && player.src !== silence) { answered.delete(node); player.src = silence; player.load(); }
+        return;
+      }
+      if (kind === "image" && !node.dataset.pontil) { node.dataset.pontil = "1"; node.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; return; }
+      node.dispatchEvent(new Event("load"));
+    }, true);
+  }
+  const bodies = [[/noopvmap|vmap/, noAdBreaks], [/noopvast|vast/, noVideoAds], [/html|frame/, "<!DOCTYPE html><html><head></head><body></body></html>"]];
+
   // ---- The fixes, by name
 
   const fixes = {
+    // Pontil's own, for filters about requests that need help from inside the page.
+    "pontil-common-stand-ins": () => answerBlockedFiles(commonFiles.map(([address, answer]) => ({ address, answer, types: ["script"] }))),
+    "pontil-stand-ins": (text) => {
+      const rules = [];
+      for (const { address, types, answer } of parseJSON(text)) try { rules.push({ address: new Expression(address, "i"), types, answer }); } catch {}
+      answerBlockedFiles(rules);
+      for (const { address, types, answer } of rules) {
+        if (types.length > 0 && !types.includes("fetch")) continue;
+        const body = bodies.find(([test]) => test.test(answer))?.[1] ?? "", needle = `url:/${address.source}/i`;
+        preventFetch(needle, body);
+        preventXHR(needle, body);
+      }
+    },
+    "pontil-policy": (policy) => {
+      const add = () => {
+        if (!document.head) return false;
+        const tag = document.createElement("meta");
+        tag.httpEquiv = "Content-Security-Policy";
+        tag.content = policy;
+        document.head.prepend(tag);
+        tag.remove();
+        return true;
+      };
+      if (add()) return;
+      const observer = new MutationObserver(() => { if (add()) observer.disconnect(); });
+      observer.observe(document, { childList: true, subtree: true });
+    },
     "set-constant": (...args) => setConstant(false, ...args),
     "trusted-set-constant": (...args) => setConstant(true, ...args),
     "abort-on-property-read": abortOnRead,

@@ -167,7 +167,7 @@ struct NetworkFilter {
             "generichide": "ghide", "elemhide": "ehide", "specifichide": "shide", "queryprune": "removeparam",
         ]
         let parts = FilterText.split(options, at: ",").map { FilterText.trimmed($0) }.filter { $0 != "badfilter" }.map { part -> String in
-            let text = part.replacing("domain=", with: "from=")
+            let text = String(part).replacing("domain=", with: "from=")
             return aliases[text] ?? text
         }
         return pattern + "$" + parts.sorted().joined(separator: ",")
