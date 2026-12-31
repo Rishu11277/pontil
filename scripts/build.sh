@@ -20,10 +20,10 @@ SDK=$(xcrun --sdk macosx --show-sdk-version 2> /dev/null || echo 0)
 say "Getting the code"
 mkdir -p "$WORK"
 if [ -d "$WORK/pontil/.git" ]; then
-  git -C "$WORK/pontil" fetch -q --depth 1 origin "${PONTIL_BRANCH:-local-build}"
+  git -C "$WORK/pontil" fetch -q --depth 1 origin "${PONTIL_BRANCH:-main}"
   git -C "$WORK/pontil" reset -q --hard FETCH_HEAD
 else
-  git clone -q --depth 1 --branch "${PONTIL_BRANCH:-local-build}" https://github.com/Rishu11277/pontil.git "$WORK/pontil"
+  git clone -q --depth 1 --branch "${PONTIL_BRANCH:-main}" https://github.com/Rishu11277/pontil.git "$WORK/pontil"
 fi
 CODE="$WORK/pontil"
 

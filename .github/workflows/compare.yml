@@ -1,9 +1,6 @@
 # Runs Pontil and uBlock Origin on the same pages.
 name: Compare
 on:
-  push:
-    branches: [filters, main]
-    paths: ["compare/**", ".github/workflows/compare.yml"]
   workflow_dispatch:
 permissions:
   contents: read

@@ -2,7 +2,8 @@
 name: Local build
 on:
   push:
-    branches: [local-build]
+    branches: [main, local-build]
+    paths: ["scripts/build.sh", ".github/workflows/local-build.yml"]
 permissions:
   contents: read
 jobs:

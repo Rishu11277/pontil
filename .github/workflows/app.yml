@@ -1,7 +1,7 @@
 name: App
 on:
   push:
-    branches: [main, filters]
+    branches: [main]
     paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml", ".github/focus"]
 permissions:
   contents: write
