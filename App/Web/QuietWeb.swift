@@ -101,16 +101,22 @@ private final class QuietPage: NSObject, WKNavigationDelegate {
         configuration.preferences.inactiveSchedulingPolicy = .none
         let blocker = Browser.shared.blocker
         if blocker.blocks(on: address.displayHost) { blocker.apply(to: configuration.userContentController) }
-        if let list = await Self.light.value { configuration.userContentController.add(list) }
+        if let list = await Self.wordsOnly() { configuration.userContentController.add(list) }
         view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1_100, height: 1_800), configuration: configuration)
         super.init()
         view.navigationDelegate = self
     }
 
     /// Leaves out everything that isn't words. Made once.
-    private static let light = Task<WKContentRuleList?, Never> {
-        let rules = #"[{"trigger":{"url-filter":".*","resource-type":["image","media","font","ping"]},"action":{"type":"block"}}]"#
-        return try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "Pontil.quiet", encodedContentRuleList: rules)
+    private static var light: WKContentRuleList?
+    private static let rules = #"[{"trigger":{"url-filter":".*","resource-type":["image","media","font","ping"]},"action":{"type":"block"}}]"#
+
+    private static func wordsOnly() async -> WKContentRuleList? {
+        if let light { return light }
+        light = await withCheckedContinuation { done in
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "Pontil.quiet", encodedContentRuleList: rules) { list, _ in done.resume(returning: list) }
+        }
+        return light
     }
 
     /// Loads an address and asks again and again whether there is enough, instead of waiting for every last script.
