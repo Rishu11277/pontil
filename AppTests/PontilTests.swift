@@ -300,8 +300,8 @@ import WebKit
         let other = window.open(page("blocking.html"), in: .newTab)
         try await loaded(other, "Blocking")
         let count = window.tabs.count
-        _ = try await script(other, "window.open('http://127.0.0.1:8080/popup.html')")
-        try await until("the pop-up is gone") { window.toast?.text == "Blocked a pop-up" }
+        #expect(try await script(other, "return window.open('http://127.0.0.1:8080/popup.html') === null") as? Bool == true)
+        try await until("the shield counts it") { other.blocked["127.0.0.1"] == 1 }
         #expect(window.tabs.count == count && window.peek == nil)
     }
 

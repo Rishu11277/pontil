@@ -661,9 +661,16 @@ function pontilShield(calls) {
     resolve(chain)?.value ? install() : onReady(install);
   }
   const safeText = (value) => { try { return writeJSON(value) ?? ""; } catch { return ""; } };
-  function onAttributes(run, when = "") {
-    const isStaying = /stay/.test(when), start = /complete/.test(when) ? "complete" : /asap/.test(when) ? "loading" : "interactive";
-    onReady(() => { run(); if (isStaying || !when) onChanges(run, true); }, start);
+  /// `asap` works on the page while it loads, before a script's error can be reported. `stay` never stops.
+  function onAttributes(run, when = "", quitAfter = 0) {
+    if (/asap/.test(when)) {
+      const observer = new MutationObserver(run);
+      run();
+      observer.observe(document, { childList: true, subtree: true, attributes: true });
+      if (!/stay/.test(when)) onReady(() => later(() => observer.disconnect(), quitAfter), "complete");
+      return;
+    }
+    onReady(() => { run(); if (/stay/.test(when) || !when) onChanges(run, true); }, /complete/.test(when) ? "complete" : "interactive");
   }
 
   // ---- Stand-ins for blocked files
@@ -966,13 +973,13 @@ function pontilShield(calls) {
     },
     "remove-node-text": removeText,
     "replace-node-text": replaceText,
-    "remove-attr": (names = "", selector = "", when = "") => {
+    "remove-attr": (names = "", selector = "", when = "", ...rest) => {
       const list = names.split(/\s*\|\s*/).filter(Boolean), wanted = selector || list.map((name) => `[${CSS.escape(name)}]`).join(",");
-      if (list.length) onAttributes(() => { for (const node of all(wanted)) for (const name of list) node.removeAttribute(name); }, when);
+      if (list.length) onAttributes(() => { for (const node of all(wanted)) for (const name of list) if (node.hasAttribute(name)) node.removeAttribute(name); }, when, Number(options(rest, 0).quitAfter) || 0);
     },
-    "remove-class": (names = "", selector = "", when = "") => {
+    "remove-class": (names = "", selector = "", when = "", ...rest) => {
       const list = names.split(/\s*\|\s*/).filter(Boolean), wanted = selector || list.map((name) => `.${CSS.escape(name)}`).join(",");
-      if (list.length) onAttributes(() => { for (const node of all(wanted)) node.classList.remove(...list); }, when);
+      if (list.length) onAttributes(() => { for (const node of all(wanted)) if (list.some((name) => node.classList.contains(name))) node.classList.remove(...list); }, when, Number(options(rest, 0).quitAfter) || 0);
     },
     "set-attr": (selector, name, value = "") => {
       if (!selector || !name) return;

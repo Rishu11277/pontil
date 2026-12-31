@@ -118,12 +118,6 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         // Not failures: the person stopped the page, went elsewhere, or the link became a download.
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain", [102, 204].contains(error.code) { return }
-        // An ad opened a window, and a block list knows its address.
-        if error.domain == "WebKitErrorDomain", error.code == 104, tab.isEmptyPopUp, let window = tab.window {
-            window.peek === tab ? window.closePeek() : window.close(tab, isAgreed: true)
-            window.show(.init(symbol: "shield", text: "Blocked a pop-up"))
-            return
-        }
         let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? tab.url
         let kind: PageFailure.Kind = switch error.code {
         case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed: .offline

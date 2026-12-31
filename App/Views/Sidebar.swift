@@ -101,7 +101,8 @@ struct AddressField: View {
 
             if let tab, tab.url != nil {
                 HStack(spacing: 0) {
-                    HStack(spacing: 0) {
+                    // These wait for the pointer, so the address has the room to itself.
+                    if isHovered || window.openPanel == .controls {
                         if tab.isReadable, tab.reader == nil {
                             Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
                         }
@@ -109,7 +110,6 @@ struct AddressField: View {
                             .help("Zoom, sharing and more")
                             .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
                     }
-                    .opacity(isHovered || window.openPanel == .controls ? 1 : 0).animation(Theme.quick, value: isHovered)
                     if tab.url?.isWeb == true {
                         let isBlocking = tab.isBlocking(on: tab.url)
                         Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }

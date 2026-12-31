@@ -49,6 +49,7 @@ final class Tab: NSObject, Identifiable {
     /// How often each server was blocked on this page.
     private(set) var blocked: [String: Int] = [:]
     var blockedCount: Int { blocked.values.reduce(0, +) }
+    @ObservationIgnored private var blockedURLs: Set<URL> = []
     /// Set while the person points at something to hide.
     private(set) var picking: Picking?
     var offeredLogin: LoginOffer?
@@ -300,6 +301,7 @@ final class Tab: NSObject, Identifiable {
 
     func didCommit() {
         blocked = [:]
+        blockedURLs = []
         picking = nil
         fixer?.didOpenPage()
         reader = nil
@@ -325,7 +327,11 @@ final class Tab: NSObject, Identifiable {
         loadIcon()
     }
 
-    func didBlock(_ url: URL) { blocked[url.displayHost, default: 0] += 1 }
+    func didBlock(_ url: URL) {
+        // WebKit asks for many files twice: once as it looks ahead, and once when the page gets there.
+        if blockedURLs.count < 5_000, !blockedURLs.insert(url).inserted { return }
+        blocked[url.displayHost, default: 0] += 1
+    }
 
     func didCrash() {
         crashes = crashes.filter { $0.timeIntervalSinceNow > -30 } + [.now]
@@ -457,9 +463,6 @@ final class Tab: NSObject, Identifiable {
     }
 
     func isBlocking(on url: URL?) -> Bool { Browser.shared.blocker.blocks(on: url?.displayHost ?? "") }
-
-    /// A window that an ad opened and that never showed anything.
-    var isEmptyPopUp: Bool { hidesAddressUntilLoaded && (addressOnScreen == nil || addressOnScreen?.scheme == "about") }
 
     /// Adds or removes the block lists, depending on the page about to load.
     func updateBlocking(for destination: URL? = nil) {

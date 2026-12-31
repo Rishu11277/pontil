@@ -126,7 +126,11 @@ enum DemoScene {
                 window.close(tab, isAgreed: true)
             }
             for page in pages { await visit(page.name, page.url, page.read, steps: [("", page.wait)]) }
-            for site in sites { await visit(site.absoluteString, site, look, steps: [("", 8), ("scrollTo(0, 1500)", 3), ("scrollTo(0, 3000)", 3)]) }
+            let scroll = [("", 8.0), ("scrollTo(0, 1500)", 3), ("scrollTo(0, 3000)", 3)]
+            for site in sites { await visit(site.absoluteString, site, look, steps: scroll) }
+            // Once more without blocking, to see whether anything else went missing.
+            Browser.shared.settings.blocksAds = false
+            for site in sites { await visit("(blocking off) " + site.absoluteString, site, look, steps: scroll) }
             exit(0)
         }
     #endif

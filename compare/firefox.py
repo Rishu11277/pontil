@@ -14,7 +14,7 @@ def run(addon):
         time.sleep(75)  # The add-on downloads and compiles its lists first.
     for page in json.loads((folder / "pages.json").read_text()):
         try:
-            driver.get(page["url"]); time.sleep(page["wait"]); result = driver.execute_script(page["read"])
+            driver.get(page["url"]); time.sleep(page["wait"]); result = driver.execute_async_script("const done = arguments[0]; (async () => {" + page["read"] + "})().then(done, (error) => done(String(error)))")
         except Exception as error: result = "failed: " + str(error).split("\n")[0][:120]
         print("COMPARE", name, "|", page["name"], "|", result, flush=True)
     look = (folder / "look.js").read_text()
