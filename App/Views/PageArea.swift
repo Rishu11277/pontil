@@ -18,14 +18,8 @@ struct PageArea: View {
                 ForEach(tabs) { tab in
                     let isCurrent = tab === window.currentTab
                     PageView(tab: tab, insets: EdgeInsets())
-                        .background(.background)
-                        .clipShape(.rect(cornerRadius: Theme.pageRadius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.pageRadius)
-                                .strokeBorder(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.1)), lineWidth: isCurrent ? 2 : 1)
-                                .allowsHitTesting(false)
-                        }
-                        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                        .card()
+                        .overlay { if isCurrent { RoundedRectangle(cornerRadius: Theme.panelRadius).strokeBorder(.tint, lineWidth: 2).allowsHitTesting(false) } }
                         .background(FocusReporter { if tab !== window.currentTab { window.select(tab) } })
                 }
             }
@@ -33,10 +27,7 @@ struct PageArea: View {
         } else if let tab = tabs.first {
             if isFloating {
                 PageView(tab: tab, insets: EdgeInsets())
-                    .background(.background)
-                    .clipShape(.rect(cornerRadius: Theme.pageRadius))
-                    .overlay { RoundedRectangle(cornerRadius: Theme.pageRadius).strokeBorder(.primary.opacity(0.07)).allowsHitTesting(false) }
-                    .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
+                    .card()
                     .modifier(FramePadding(insets: insets))
             } else {
                 PageView(tab: tab, insets: insets)
@@ -90,7 +81,7 @@ struct PageView: View {
                 ReaderView(tab: tab, article: article, insets: insets).transition(.opacity)
             }
             if let failure = tab.failure {
-                FailureView(tab: tab, failure: failure).padding(insets).background(.background)
+                FailureView(tab: tab, failure: failure).padding(insets).background(Raised())
             }
         }
         .animation(Theme.quick, value: tab.reader == nil)
@@ -147,22 +138,22 @@ struct FailureView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: content.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.tint)
-            Text(content.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+        VStack(spacing: 16) {
+            ColorTile(symbol: content.symbol, color: Palette.gray, size: 48)
+            Text(content.title).font(Theme.title).multilineTextAlignment(.center)
             Text(content.advice).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-            HStack {
-                Button("Try Again") { tab.reload() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
-                if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.glass) }
+            HStack(spacing: Theme.margin) {
+                Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+                if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
                 if failure.kind == .certificate, let host = failure.url?.host(), PageCoordinator.canAccept(host) {
                     Button("Visit Anyway") {
                         PageCoordinator.acceptCertificate(for: host)
                         tab.reload()
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.careful)
                 }
             }
-            .controlSize(.large).buttonBorderShape(.capsule).padding(.top, 6)
+            .padding(.top, 8)
         }
         .padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -176,26 +167,22 @@ struct PeekView: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.28).onTapGesture { window.closePeek() }
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: Theme.margin) {
                 PageView(tab: tab, insets: EdgeInsets())
-                    .background(.background)
-                    .clipShape(.rect(cornerRadius: 16))
-                    .shadow(color: .black.opacity(0.3), radius: 30, y: 12)
-                GlassEffectContainer(spacing: 8) {
-                    VStack(spacing: 8) {
-                        button("Close", "xmark") { window.closePeek() }
-                        button("Open as Tab", "arrow.up.left.and.arrow.down.right") { window.keepPeek() }
-                        button("Open in Split", "rectangle.split.2x1") { window.keepPeek(split: true) }
-                    }
+                    .card().shadow(color: .black.opacity(0.25), radius: 30, y: 12)
+                VStack(spacing: 4) {
+                    button("Close", "xmark") { window.closePeek() }
+                    button("Open as Tab", "arrow.up.left.and.arrow.down.right") { window.keepPeek() }
+                    button("Open in Split", "rectangle.split.2x1") { window.keepPeek(split: true) }
                 }
+                .padding(Theme.margin).floating()
             }
             .padding(.vertical, 44).padding(.horizontal, 70).frame(maxWidth: 1240)
         }
     }
 
     private func button(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: symbol, action: action).buttonStyle(QuietButtonStyle(size: 34))
-            .glassEffect(.regular.interactive(), in: .circle).help(title)
+        Button(title, systemImage: symbol, action: action).buttonStyle(QuietButtonStyle()).help(title)
     }
 }
 
@@ -205,56 +192,57 @@ struct StartPage: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        VStack(spacing: 26) {
-            if browser.settings.startShowsOrb || window.isPrivate { Orb(tint: window.tint).frame(width: 108, height: 108) }
+        VStack(spacing: 24) {
+            if browser.settings.startShowsOrb || window.isPrivate { Orb(tint: window.tint).frame(width: 96, height: 96) }
             if window.isPrivate {
-                VStack(spacing: 6) {
-                    Text("Private Window").font(.title2.weight(.semibold))
+                VStack(spacing: 8) {
+                    Text("Private Window").font(Theme.title)
                     Text("Pontil forgets history, cookies and searches from this window when you close it. Websites and your network can still see your visits.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
                 }
             }
             Button { window.showCommandBar(.newTab) } label: {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    Text("Search or enter an address").foregroundStyle(.secondary)
+                HStack(spacing: Theme.inset) {
+                    Image(systemName: "magnifyingglass").font(Theme.symbol).frame(width: Theme.icon)
+                    Text("Search or enter an address")
                     Spacer()
                     Text(Command.newTab.combo?.symbols ?? "").foregroundStyle(.tertiary)
                 }
-                .font(.title3).padding(.horizontal, 20).frame(width: 460, height: 52).contentShape(.capsule)
+                .foregroundStyle(.secondary).padding(.horizontal, 16).frame(width: 448, height: 48).contentShape(.rect)
             }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
+            .buttonStyle(.plain).card()
 
             let pins = window.isPrivate || !browser.settings.startShowsPins ? [] : browser.pins(in: window.spaceID)
             if !pins.isEmpty {
-                HStack(spacing: 14) {
-                    ForEach(pins.prefix(8)) { pin in
+                HStack(spacing: Theme.margin) {
+                    ForEach(pins.prefix(7)) { pin in
                         Button { window.open(pin) } label: {
-                            VStack(spacing: 7) {
-                                AddressIcon(url: pin.url, title: pin.title, size: 26).frame(width: 54, height: 54).glassEffect(Theme.glass.interactive(), in: .rect(cornerRadius: Theme.radius(18)))
-                                Text(pin.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: 62)
+                            VStack(spacing: 8) {
+                                AddressIcon(url: pin.url, title: pin.title, size: 24)
+                                Text(pin.title).font(Theme.small).foregroundStyle(.secondary).lineLimit(1)
                             }
+                            .padding(.horizontal, 4).frame(width: 57, height: 64)
                         }
-                        .buttonStyle(.plain).help(pin.title)
+                        .buttonStyle(RowButtonStyle()).help(pin.title)
                     }
                 }
             }
             if !window.isPrivate, browser.settings.startShowsOtherMacs, let mac = browser.otherMacs.first {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Open on \(mac.name)", systemImage: "laptopcomputer").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 10).padding(.bottom, 4)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Open on \(mac.name)").font(Theme.label).foregroundStyle(.secondary).padding(.leading, Theme.inset).frame(height: 24)
                     ForEach(mac.tabs.prefix(4), id: \.self) { item in
                         Button { window.open(item.url, in: .newTab) } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: Theme.inset) {
                                 AddressIcon(url: item.url)
                                 Text(item.title).lineLimit(1)
                                 Spacer()
                             }
-                            .padding(.horizontal, 10).frame(height: 30).contentShape(.rect)
+                            .padding(.horizontal, Theme.inset).frame(height: Theme.rowHeight)
                         }
                         .buttonStyle(RowButtonStyle())
                     }
                 }
-                .frame(width: 440)
+                .frame(width: 448)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -283,17 +271,5 @@ struct Orb: View {
                 .frame(width: side, height: side)
         }
         .accessibilityHidden(true)
-    }
-}
-
-struct RowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
-    private struct Row: View {
-        let configuration: Configuration
-        @State private var isHovered = false
-        var body: some View {
-            configuration.label.background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: Theme.rowRadius))
-                .onHover { isHovered = $0 }
-        }
     }
 }

@@ -21,10 +21,10 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var glass: Glass = .frosted
     public var density: Density = .regular
     public var roundness = 0.7
-    public var tintStrength = 0.5
+    public var tintStrength = 0.0
     public var showsFullAddress = false
     public var showsLinkAddresses = true
-    public var hiddenButtons: Set<String> = []
+    public var hiddenButtons: Set<String> = ["assistant"]
     public var startShowsOrb = true
     public var startShowsPins = true
     public var startShowsOtherMacs = true

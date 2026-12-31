@@ -1,7 +1,7 @@
 import PontilCore
 import SwiftUI
 
-/// Pages fill the window from edge to edge. Everything else is glass that floats above them.
+/// One calm surface with the page as a card on it. Glass is only for what floats above the page.
 struct RootView: View {
     @Bindable var window: WindowModel
     @Environment(Browser.self) private var browser
@@ -9,10 +9,13 @@ struct RootView: View {
     private var isTop: Bool { browser.settings.layout == .top }
     private var isDocked: Bool { !isTop && window.isSidebarVisible }
 
+    /// Whether the page runs under the sidebar or bar, which then needs glass of its own to stay readable.
+    private var isOverPage: Bool { browser.settings.pageFrame == .edgeToEdge && window.currentTab != nil || !isTop && !window.isSidebarVisible }
+
     /// How much of the page the floating glass covers, so WebKit can lay out around it.
     private var insets: EdgeInsets {
         EdgeInsets(
-            top: isTop ? Theme.topBarHeight + Theme.margin * 2 : 0,
+            top: isTop ? Theme.control + Theme.margin * 2 : 0,
             leading: isDocked ? window.sidebarWidth + Theme.margin * 2 : 0, bottom: 0,
             trailing: window.isAssistantVisible && window.currentTab != nil ? AssistantPanel.width + Theme.margin * 2 : 0)
     }
@@ -42,8 +45,7 @@ struct RootView: View {
             PageArea(window: window, insets: insets)
             if let section = window.library {
                 LibraryView(window: window, section: section)
-                    .background(.background)
-                    .clipShape(.rect(cornerRadius: Theme.pageRadius))
+                    .card()
                     .padding(EdgeInsets(
                         top: max(insets.top, Theme.margin), leading: max(insets.leading, Theme.margin), bottom: Theme.margin,
                         trailing: max(insets.trailing, Theme.margin)))
@@ -56,10 +58,11 @@ struct RootView: View {
 
     @ViewBuilder private var chrome: some View {
         if isTop {
-            TopBar(window: window).padding(Theme.margin).transition(.move(edge: .top).combined(with: .opacity))
+            TopBar(window: window).modifier(OverPage(isActive: isOverPage)).padding(Theme.margin).transition(.move(edge: .top).combined(with: .opacity))
         } else if window.isSidebarShown {
             Sidebar(window: window)
                 .frame(width: window.sidebarWidth)
+                .modifier(OverPage(isActive: isOverPage))
                 .padding(Theme.margin)
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .onHover { if !$0, window.isSidebarPeeking { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
@@ -78,33 +81,33 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
         }
-        VStack(spacing: 10) {
+        VStack(alignment: .trailing, spacing: 8) {
             if window.find != nil { FindBar(window: window).transition(.move(edge: .top).combined(with: .opacity)) }
             if let tab = window.currentTab, let offer = tab.offeredLogin {
                 LoginOfferView(tab: tab, offer: offer).id(offer.id).transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(Theme.quick, value: window.currentTab?.offeredLogin?.id)
-        .padding(.top, 12).padding(insets)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.trailing, 14)
+        .padding(16).padding(insets)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
 
         VStack(alignment: .leading) {
             Spacer()
             if let toast = window.toast {
-                Label(toast.text, systemImage: toast.symbol).font(.callout.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
-                    .glassEffect(Theme.glass, in: .capsule).id(toast.id)
+                Label(toast.text, systemImage: toast.symbol).fontWeight(.medium).padding(.horizontal, 16).frame(height: 40)
+                    .floating().id(toast.id)
                     .frame(maxWidth: .infinity).transition(.move(edge: .bottom).combined(with: .opacity))
                     .accessibilityAddTraits(.isStaticText)
             } else if let link = window.visibleTabs.lazy.compactMap(\.hoveredLink).first ?? window.peek?.hoveredLink, window.commandBar == nil,
                 browser.settings.showsLinkAddresses
             {
-                Text(link.absoluteString).font(.caption).lineLimit(1).truncationMode(.middle)
-                    .padding(.horizontal, 10).padding(.vertical, 5).glassEffect(Theme.glass, in: .capsule)
+                Text(link.absoluteString).font(Theme.small).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, Theme.inset).frame(height: 24).glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.tileRadius))
                     .frame(maxWidth: 520, alignment: .leading).transition(.opacity)
             }
         }
         .animation(Theme.quick, value: window.currentTab?.hoveredLink == nil)
-        .padding(12).padding(insets).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).padding(insets).frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
 
         if let tab = window.peek { PeekView(window: window, tab: tab).transition(.scale(scale: 0.94).combined(with: .opacity)) }
@@ -114,6 +117,16 @@ struct RootView: View {
             CommandBar(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+        }
+    }
+}
+
+/// Glass behind the sidebar or bar, for as long as there is a page under it.
+private struct OverPage: ViewModifier {
+    let isActive: Bool
+    func body(content: Content) -> some View {
+        content.background {
+            if isActive { Color.clear.floating().padding(-Theme.margin / 2) }
         }
     }
 }

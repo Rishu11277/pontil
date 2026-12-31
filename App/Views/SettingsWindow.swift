@@ -16,7 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .privacy: "Privacy"
         case .passwords: "Passwords"
         case .account: "Account and Sync"
-        case .shortcuts: "Shortcuts and Gestures"
+        case .shortcuts: "Shortcuts"
         case .extensions: "Extensions"
         case .importing: "Import"
         }
@@ -24,9 +24,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .appearance: "paintbrush"
+        case .appearance: "paintpalette"
         case .tabs: "square.on.square"
-        case .pages: "doc.richtext"
+        case .pages: "doc.text"
         case .privacy: "hand.raised"
         case .passwords: "key"
         case .account: "arrow.triangle.2.circlepath"
@@ -35,18 +35,33 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .importing: "square.and.arrow.down"
         }
     }
+    /// Every section has a color of its own, on its icon and nowhere else.
     var color: Color {
         switch self {
-        case .general: .gray
-        case .appearance: .pink
-        case .tabs: .orange
-        case .pages: .teal
-        case .privacy: .blue
-        case .passwords: .yellow
-        case .account: .green
-        case .shortcuts: .indigo
-        case .extensions: .purple
-        case .importing: .brown
+        case .general: Palette.gray
+        case .appearance: Palette.rose
+        case .tabs: Palette.orange
+        case .pages: Palette.teal
+        case .privacy: Palette.blue
+        case .passwords: Palette.amber
+        case .account: Palette.green
+        case .shortcuts: Palette.indigo
+        case .extensions: Palette.purple
+        case .importing: Palette.brown
+        }
+    }
+    var summary: String {
+        switch self {
+        case .general: "Search, windows, downloads and updates"
+        case .appearance: "Layout, shape and color"
+        case .tabs: "Opening, switching and sleeping"
+        case .pages: "Text size, reader, video and scripts"
+        case .privacy: "Blocking, encryption and history"
+        case .passwords: "Saving, filling and importing"
+        case .account: "The same browser on every Mac"
+        case .shortcuts: "Keys and trackpad gestures"
+        case .extensions: "Add and manage extensions"
+        case .importing: "Bring everything from another browser"
         }
     }
     /// What each page contains, so search finds a setting without knowing where it lives.
@@ -74,21 +89,27 @@ final class SettingsNavigation {
 }
 
 enum SettingsWindow {
-    private static var window: NSWindow?
+    private static var window: PlainWindow?
+    private static let delegate = Delegate()
+
+    private final class Delegate: NSObject, NSWindowDelegate {
+        func windowDidResize(_ notification: Notification) { (notification.object as? PlainWindow)?.placeControls() }
+        func windowDidExitFullScreen(_ notification: Notification) { (notification.object as? PlainWindow)?.placeControls() }
+    }
 
     static func show(_ section: SettingsSection? = nil) {
         if let section { SettingsNavigation.shared.section = section }
         if window == nil {
-            let host = NSHostingController(rootView: SettingsRoot().environment(Browser.shared))
-            let new = NSWindow(contentViewController: host)
-            new.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            new.titlebarAppearsTransparent = true
-            new.toolbarStyle = .unified
+            let new = PlainWindow(size: NSSize(width: 880, height: 680))
+            let host = NSHostingView(rootView: SettingsRoot().environment(Browser.shared))
+            host.sizingOptions = []
+            host.safeAreaRegions = []
+            new.contentView = host
             new.title = "Settings"
-            new.setContentSize(NSSize(width: 820, height: 620))
-            new.minSize = NSSize(width: 720, height: 480)
-            new.isReleasedWhenClosed = false
+            new.minSize = NSSize(width: 760, height: 520)
+            new.delegate = delegate
             new.center()
+            new.placeControls()
             window = new
         }
         window?.makeKeyAndOrderFront(nil)
@@ -98,6 +119,7 @@ enum SettingsWindow {
 
 struct SettingsRoot: View {
     @Bindable private var navigation = SettingsNavigation.shared
+    @Environment(Browser.self) private var browser
 
     private var sections: [SettingsSection] {
         let words = navigation.query.lowercased().split(separator: " ")
@@ -107,54 +129,83 @@ struct SettingsRoot: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            List(sections, selection: $navigation.section) { section in
-                Label {
-                    Text(section.title)
-                } icon: {
-                    Image(systemName: section.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 22, height: 22).background(section.color.gradient, in: .rect(cornerRadius: 6))
+        let section = navigation.section ?? .general
+        HStack(spacing: 0) {
+            VStack(spacing: Theme.margin) {
+                Spacer().frame(height: Theme.control)
+                SearchField(prompt: "Search", text: $navigation.query)
+                VStack(spacing: 4) {
+                    ForEach(sections) { item in SectionRow(section: item, isChosen: item == section) { navigation.section = item } }
                 }
-                .padding(.vertical, 2)
+                .focusable().focusEffectDisabled().onMoveCommand(perform: move)
+                if sections.isEmpty { Text("No matching settings").foregroundStyle(.secondary).padding(.top, 8) }
+                Spacer(minLength: 0)
             }
-            .searchable(text: $navigation.query, placement: .sidebar, prompt: "Search settings")
-            .navigationSplitViewColumnWidth(215)
-            .overlay { if sections.isEmpty { ContentUnavailableView.search(text: navigation.query) } }
-        } detail: {
-            Form {
-                switch navigation.section ?? .general {
-                case .general: GeneralSettings()
-                case .appearance: AppearanceSettings()
-                case .tabs: TabSettings()
-                case .pages: PageSettings()
-                case .privacy: PrivacySettings()
-                case .passwords: PasswordSettings()
-                case .account: AccountSettings()
-                case .shortcuts: ShortcutSettings()
-                case .extensions: ExtensionSettings()
-                case .importing: ImportSettings()
+            .frame(width: 216).padding(Theme.margin)
+            .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
+            .accessibilityElement(children: .contain).accessibilityLabel("Sections")
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack(spacing: 16) {
+                        ColorTile(symbol: section.symbol, color: section.color, size: 48)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(section.title).font(Theme.title).accessibilityAddTraits(.isHeader)
+                            Text(section.summary).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    page(section)
                 }
+                .padding(.horizontal, 24).padding(.top, 32).padding(.bottom, 32)
+                .frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
-            .formStyle(.grouped).navigationTitle((navigation.section ?? .general).title)
+            .scrollEdgeEffectStyle(.soft, for: .top).id(section)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Backdrop(tint: browser.accent) }
+        .ignoresSafeArea().tint(browser.accent)
         .onChange(of: navigation.query) {
-            if let section = navigation.section, !sections.contains(section), let first = sections.first { navigation.section = first }
+            if !sections.contains(section), let first = sections.first { navigation.section = first }
         }
+    }
+
+    @ViewBuilder private func page(_ section: SettingsSection) -> some View {
+        switch section {
+        case .general: GeneralSettings()
+        case .appearance: AppearanceSettings()
+        case .tabs: TabSettings()
+        case .pages: PageSettings()
+        case .privacy: PrivacySettings()
+        case .passwords: PasswordSettings()
+        case .account: AccountSettings()
+        case .shortcuts: ShortcutSettings()
+        case .extensions: ExtensionSettings()
+        case .importing: ImportSettings()
+        }
+    }
+
+    private func move(_ direction: MoveCommandDirection) {
+        guard direction == .up || direction == .down, let index = sections.firstIndex(of: navigation.section ?? .general) else { return }
+        navigation.section = sections[min(max(index + (direction == .down ? 1 : -1), 0), sections.count - 1)]
     }
 }
 
-private struct Explained: View {
-    let title: String
-    let detail: String
-    init(_ title: String, _ detail: String) {
-        self.title = title
-        self.detail = detail
-    }
+private struct SectionRow: View {
+    let section: SettingsSection
+    let isChosen: Bool
+    let choose: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Button(action: choose) {
+            HStack(spacing: Theme.inset) {
+                ColorTile(symbol: section.symbol, color: section.color)
+                Text(section.title).fontWeight(isChosen ? .medium : .regular)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6).frame(height: 36)
         }
+        .buttonStyle(RowButtonStyle(isChosen: isChosen)).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
@@ -166,52 +217,45 @@ private struct GeneralSettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section {
-            LabeledContent {
-                if isDefault { Label("Default", systemImage: "checkmark.circle.fill").foregroundStyle(.green) } else { Button("Make Default…") { DefaultBrowser.request() } }
-            } label: { Explained("Default browser", "Links from other apps open in Pontil.") }
+        let engine = browser.settings.searchEngine
+        Groups {
+            Section {
+                SettingRow("Default browser", "Links from other apps open in Pontil") {
+                    if isDefault { Text("Pontil is your default").foregroundStyle(.secondary) } else { Button("Make Default") { DefaultBrowser.request() }.buttonStyle(.main) }
+                }
+            }
+            Section("Search") {
+                SettingRow("Search engine") { Choice("Search engine", $browser.settings.searchEngine, SearchEngine.allCases) { $0.name } }
+                if engine == .custom {
+                    SettingRow("Search address", SearchEngine.customURL(browser.settings.customSearch, for: "x") == nil ? "Put %s where the search words go. Until then, Pontil uses Brave Search." : nil) {
+                        TextField("https://example.com/search?q=%s", text: $browser.settings.customSearch).field().frame(width: 280)
+                    }
+                } else {
+                    SwitchRow("Suggestions while typing", "Sends what you type to \(engine.name), but never from private windows", isOn: $browser.settings.showsSuggestions)
+                }
+            }
+            Section("Windows") {
+                SettingRow("When Pontil opens") { Choice("When Pontil opens", $browser.settings.startup, [.restore: "Bring back my windows", .fresh: "Start fresh"]) }
+                SettingRow("New tabs show") { Choice("New tabs show", $browser.settings.newTab, [.commandBar: "The command bar", .startPage: "The start page"]) }
+                SettingRow("Open Pontil from any app", "Brings up the command bar wherever you are") {
+                    Choice("Open Pontil from any app", $browser.settings.globalShortcut, GlobalShortcut.Choice.allCases.map(\.rawValue)) { value in GlobalShortcut.Choice(rawValue: value)?.name ?? value }
+                }
+                SwitchRow("Ask before quitting", isOn: $browser.settings.confirmsQuit)
+            }
+            Section("Downloads") {
+                SettingRow("Save files to", DownloadCenter.folder.lastPathComponent) {
+                    if !browser.settings.downloadFolder.isEmpty { Button("Use Default") { browser.settings.downloadFolder = "" }.buttonStyle(.standard) }
+                    Button("Choose…") { chooseFolder() }.buttonStyle(.standard)
+                }
+                SwitchRow("Ask where to save each file", isOn: $browser.settings.asksWhereToSave)
+            }
+            Section("Updates") {
+                SwitchRow("Check for updates every day", isOn: $browser.settings.checksForUpdates)
+                SettingRow("Check now", "You have version \(UpdateChecker.currentVersion)") { Button("Check Now") { Task { await UpdateChecker.check(isManual: true) } }.buttonStyle(.standard) }
+            }
+            Section { ResetRow() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in isDefault = DefaultBrowser.isPontil }
-        Section("Search") {
-            Picker("Search engine", selection: $browser.settings.searchEngine) { ForEach(SearchEngine.allCases) { Text($0.name).tag($0) } }
-            if browser.settings.searchEngine == .custom {
-                TextField("Search address", text: $browser.settings.customSearch, prompt: Text("https://example.com/search?q=%s"))
-                if SearchEngine.customURL(browser.settings.customSearch, for: "x") == nil {
-                    Text("Put %s where the search words go. Until then, Pontil uses Brave Search.").font(.callout).foregroundStyle(.secondary)
-                }
-            } else {
-                Toggle(isOn: $browser.settings.showsSuggestions) { Explained("Show suggestions", "Sends what you type to \(browser.settings.searchEngine.name). Never in private windows.") }
-            }
-        }
-        Section("Windows") {
-            Picker("When Pontil opens", selection: $browser.settings.startup) {
-                Text("Bring back my last windows").tag(SharedSettings.Startup.restore)
-                Text("Start fresh").tag(SharedSettings.Startup.fresh)
-            }
-            Picker("New tabs show", selection: $browser.settings.newTab) {
-                Text("The command bar").tag(SharedSettings.NewTab.commandBar)
-                Text("The start page").tag(SharedSettings.NewTab.startPage)
-            }
-            Picker(selection: $browser.settings.globalShortcut) {
-                ForEach(GlobalShortcut.Choice.allCases) { Text($0.name).tag($0.rawValue) }
-            } label: { Explained("Open Pontil from any app", "Brings up the command bar wherever you are.") }
-            Toggle("Ask before quitting", isOn: $browser.settings.confirmsQuit)
-        }
-        Section("Downloads") {
-            LabeledContent("Save files to") {
-                HStack {
-                    Text(DownloadCenter.folder.lastPathComponent).foregroundStyle(.secondary)
-                    Button("Choose…") { chooseFolder() }
-                    if !browser.settings.downloadFolder.isEmpty { Button("Reset") { browser.settings.downloadFolder = "" } }
-                }
-            }
-            Toggle("Ask where to save each file", isOn: $browser.settings.asksWhereToSave)
-        }
-        Section {
-            Toggle(isOn: $browser.settings.checksForUpdates) { Explained("Check for updates daily", "You have version \(UpdateChecker.currentVersion).") }
-            Button("Check Now") { Task { await UpdateChecker.check(isManual: true) } }
-        }
-        Section { ResetButton() }
     }
 
     private func chooseFolder() {
@@ -224,14 +268,14 @@ private struct GeneralSettings: View {
     }
 }
 
-private struct ResetButton: View {
+private struct ResetRow: View {
     @Environment(Browser.self) private var browser
     @State private var asks = false
     var body: some View {
-        Button("Reset All Settings…") { asks = true }
+        SettingRow("Reset settings", "Your bookmarks, history, passwords and Spaces stay") { Button("Reset…") { asks = true }.buttonStyle(.careful) }
             .confirmationDialog("Reset every setting to its default?", isPresented: $asks) {
                 Button("Reset Settings", role: .destructive) { withAnimation(Theme.spring) { browser.settings = SharedSettings() } }
-            } message: { Text("Your bookmarks, history, passwords and Spaces stay. This also applies to your other Macs.") }
+            } message: { Text("This also applies to your other Macs.") }
     }
 }
 
@@ -242,52 +286,36 @@ private struct AppearanceSettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section {
-            HStack(spacing: 14) {
-                LayoutChoice(title: "Sidebar", isChosen: browser.settings.layout == .sidebar, isTop: false) { withAnimation(Theme.spring) { browser.settings.layout = .sidebar } }
-                LayoutChoice(title: "Tabs on Top", isChosen: browser.settings.layout == .top, isTop: true) { withAnimation(Theme.spring) { browser.settings.layout = .top } }
+        Groups {
+            Section("Layout") {
+                HStack(spacing: 16) {
+                    LayoutChoice(title: "Sidebar", isChosen: browser.settings.layout == .sidebar, isTop: false) { withAnimation(Theme.spring) { browser.settings.layout = .sidebar } }
+                    LayoutChoice(title: "Tabs on top", isChosen: browser.settings.layout == .top, isTop: true) { withAnimation(Theme.spring) { browser.settings.layout = .top } }
+                }
+                .padding(.vertical, 6)
+                SettingRow("Pages") { Segments("Pages", $browser.settings.pageFrame.animation(Theme.spring), [.floating: "On a card", .edgeToEdge: "Fill the window"]) }
+                SettingRow("Spacing") { Segments("Spacing", $browser.settings.density, [.compact: "Compact", .regular: "Regular", .roomy: "Roomy"]) }
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 6)
-            Picker("Appearance", selection: $browser.settings.theme) {
-                Text("Match macOS").tag(SharedSettings.Theme.system)
-                Text("Light").tag(SharedSettings.Theme.light)
-                Text("Dark").tag(SharedSettings.Theme.dark)
+            Section("Color and shape") {
+                SettingRow("Appearance") { Segments("Appearance", $browser.settings.theme, [.system: "Match macOS", .light: "Light", .dark: "Dark"]) }
+                SettingRow("Background", "How much of your desktop shows through") { Segments("Background", $browser.settings.glass, [.frosted: "Calm", .clear: "Clear"]) }
+                SliderRow(title: "Space color", detail: "Washes the window in the Space's color", value: $browser.settings.tintStrength, low: "None", high: "Strong")
+                SliderRow(title: "Corners", value: $browser.settings.roundness, low: "Square", high: "Round")
             }
-        }
-        Section("Shape") {
-            Picker("Pages", selection: $browser.settings.pageFrame.animation(Theme.spring)) {
-                Text("Float in a rounded frame").tag(SharedSettings.PageFrame.floating)
-                Text("Fill the window").tag(SharedSettings.PageFrame.edgeToEdge)
+            Section("Details") {
+                SwitchRow("Full address", "Shows the whole address instead of the site's name", isOn: $browser.settings.showsFullAddress)
+                SwitchRow("Where links lead", "Shows a link's address while you point at it", isOn: $browser.settings.showsLinkAddresses)
+                ForEach(ToolButtons.Item.allCases) { item in
+                    SwitchRow("\(item.name) button", isOn: Binding(
+                        get: { !browser.settings.hiddenButtons.contains(item.rawValue) },
+                        set: { if $0 { browser.settings.hiddenButtons.remove(item.rawValue) } else { browser.settings.hiddenButtons.insert(item.rawValue) } }))
+                }
             }
-            LabeledContent("Corners") { Slider(value: $browser.settings.roundness, in: 0...1) { EmptyView() } minimumValueLabel: { Text("Square") } maximumValueLabel: { Text("Round") }.font(.callout).frame(width: 300) }
-            Picker("Spacing", selection: $browser.settings.density) {
-                Text("Compact").tag(SharedSettings.Density.compact)
-                Text("Regular").tag(SharedSettings.Density.regular)
-                Text("Roomy").tag(SharedSettings.Density.roomy)
+            Section("Start page") {
+                SwitchRow("Glass orb", isOn: $browser.settings.startShowsOrb)
+                SwitchRow("Pinned pages", isOn: $browser.settings.startShowsPins)
+                SwitchRow("Tabs from other Macs", isOn: $browser.settings.startShowsOtherMacs)
             }
-            .pickerStyle(.segmented)
-        }
-        Section("Glass and color") {
-            Picker("Glass", selection: $browser.settings.glass) {
-                Text("Frosted").tag(SharedSettings.Glass.frosted)
-                Text("Clear").tag(SharedSettings.Glass.clear)
-            }
-            .pickerStyle(.segmented)
-            LabeledContent { Slider(value: $browser.settings.tintStrength, in: 0...1).frame(width: 260) } label: { Explained("Space color", "How much of a Space's color shows through.") }
-        }
-        Section("Details") {
-            Toggle("Show the full address", isOn: $browser.settings.showsFullAddress)
-            Toggle("Show where links lead", isOn: $browser.settings.showsLinkAddresses)
-            ForEach(ToolButtons.Item.allCases) { item in
-                Toggle("Show the \(item.name) button", isOn: Binding(
-                    get: { !browser.settings.hiddenButtons.contains(item.rawValue) },
-                    set: { if $0 { browser.settings.hiddenButtons.remove(item.rawValue) } else { browser.settings.hiddenButtons.insert(item.rawValue) } }))
-            }
-        }
-        Section("Start page") {
-            Toggle("Show the glass orb", isOn: $browser.settings.startShowsOrb)
-            Toggle("Show pinned pages", isOn: $browser.settings.startShowsPins)
-            Toggle("Show tabs from other Macs", isOn: $browser.settings.startShowsOtherMacs)
         }
     }
 }
@@ -301,28 +329,25 @@ private struct LayoutChoice: View {
     var body: some View {
         Button(action: choose) {
             VStack(spacing: 8) {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.18))
+                let line = Capsule().fill(.primary.opacity(0.16)).frame(height: 5)
+                let page = RoundedRectangle(cornerRadius: 6).fill(Raised()).hairline(6)
+                Group {
                     if isTop {
-                        VStack(spacing: 5) {
-                            Capsule().fill(.background).frame(height: 12)
-                            RoundedRectangle(cornerRadius: 6).fill(.background)
+                        VStack(spacing: 6) {
+                            HStack(spacing: 6) { ForEach(0..<4) { _ in line } }
+                            page
                         }
-                        .padding(7)
                     } else {
-                        HStack(spacing: 5) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(0..<4) { Capsule().fill(.secondary.opacity($0 == 1 ? 0.7 : 0.3)).frame(width: 26, height: 5) }
-                            }
-                            .padding(6).frame(maxHeight: .infinity, alignment: .top).background(.background.opacity(0.7), in: .rect(cornerRadius: 6))
-                            RoundedRectangle(cornerRadius: 6).fill(.background)
+                        HStack(spacing: 6) {
+                            VStack(spacing: 6) { ForEach(0..<4) { _ in line } }.frame(width: 32).frame(maxHeight: .infinity, alignment: .top).padding(.top, 2)
+                            page
                         }
-                        .padding(7)
                     }
                 }
-                .frame(width: 168, height: 104)
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: isChosen ? 3 : 1) }
-                Text(title).fontWeight(isChosen ? .semibold : .regular)
+                .padding(Theme.margin).frame(maxWidth: .infinity).frame(height: 96)
+                .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
+                .overlay { if isChosen { RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(.tint, lineWidth: 2) } }
+                Text(title).fontWeight(.medium).foregroundStyle(isChosen ? .primary : .secondary)
             }
             .contentShape(.rect)
         }
@@ -337,29 +362,25 @@ private struct TabSettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section("Opening") {
-            Picker("New tabs go", selection: $browser.settings.newTabPosition) {
-                Text("After the current tab").tag(SharedSettings.NewTabPosition.afterCurrent)
-                Text("To the end").tag(SharedSettings.NewTabPosition.end)
+        Groups {
+            Section("Opening") {
+                SettingRow("New tabs go") { Choice("New tabs go", $browser.settings.newTabPosition, [.afterCurrent: "After the current tab", .end: "To the end"]) }
+                SwitchRow("⌘-click opens links in front", "Hold ⇧ as well to do the opposite", isOn: $browser.settings.opensLinksInFront)
+                SwitchRow("⇧-click peeks at a link", "Opens the page over the current one, for a quick look", isOn: $browser.settings.shiftClickPeeks)
             }
-            Toggle(isOn: $browser.settings.opensLinksInFront) { Explained("⌘-click opens links in front", "Hold ⇧ as well to do the opposite.") }
-            Toggle(isOn: $browser.settings.shiftClickPeeks) { Explained("⇧-click peeks at a link", "Opens the page over the current one, for a quick look.") }
-        }
-        Section("Switching and closing") {
-            Toggle(isOn: $browser.settings.switchesTabsByRecency) { Explained("\(Command.nextTab.combo?.symbols ?? "⌃⇥") goes to the last tab you used", "Press it again to flip back. When off, it goes down the list.") }
-            Toggle("Always show close buttons", isOn: $browser.settings.alwaysShowsCloseButtons)
-            Toggle("Close the window with its last tab", isOn: $browser.settings.closesWindowWithLastTab)
-        }
-        Section("Memory") {
-            Picker(selection: $browser.settings.sleepAfterMinutes) {
-                Text("After 5 minutes").tag(5)
-                Text("After 15 minutes").tag(15)
-                Text("After 30 minutes").tag(30)
-                Text("After 1 hour").tag(60)
-                Text("After 4 hours").tag(240)
-                Text("Only when memory runs low").tag(0)
-            } label: { Explained("Put unused tabs to sleep", "A sleeping tab uses no memory. It reopens where you left it.") }
-            Button("Put Other Tabs to Sleep Now") { browser.activeWindow?.sleepOthers() }.disabled(browser.activeWindow == nil)
+            Section("Switching and closing") {
+                SwitchRow("\(Command.nextTab.combo?.symbols ?? "⌃⇥") goes to the last tab you used", "When off, it goes down the list", isOn: $browser.settings.switchesTabsByRecency)
+                SwitchRow("Always show close buttons", isOn: $browser.settings.alwaysShowsCloseButtons)
+                SwitchRow("Close the window with its last tab", isOn: $browser.settings.closesWindowWithLastTab)
+            }
+            Section("Memory") {
+                SettingRow("Put unused tabs to sleep", "A sleeping tab uses no memory and reopens where you left it") {
+                    Choice("Put unused tabs to sleep", $browser.settings.sleepAfterMinutes, [5: "After 5 minutes", 15: "After 15 minutes", 30: "After 30 minutes", 60: "After 1 hour", 240: "After 4 hours", 0: "When memory runs low"])
+                }
+                SettingRow("Sleep now", "Every tab except the one you're using") {
+                    Button("Sleep Now") { browser.activeWindow?.sleepOthers() }.buttonStyle(.standard).disabled(browser.activeWindow == nil)
+                }
+            }
         }
     }
 }
@@ -371,37 +392,35 @@ private struct PageSettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section("Size") {
-            Picker("Page zoom", selection: $browser.settings.defaultZoom) {
-                ForEach([0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2], id: \.self) { Text($0, format: .percent).tag($0) }
+        let sites = browser.settings.zoomBySite.count
+        Groups {
+            Section("Size") {
+                SettingRow("Page zoom") { Choice("Page zoom", $browser.settings.defaultZoom, [0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]) { $0.formatted(.percent) } }
+                SettingRow("Sites with their own zoom", sites == 0 ? "Pontil remembers the size you choose for each site" : "\(sites) remembered") {
+                    Button("Reset") { browser.settings.zoomBySite = [:] }.buttonStyle(.standard).disabled(sites == 0)
+                }
+                SettingRow("Smallest text") { Choice("Smallest text", $browser.settings.minimumFontSize, [0, 9, 10, 11, 12, 14, 16, 18, 20, 24]) { $0 == 0 ? "Any size" : "\($0) points" } }
             }
-            LabeledContent {
-                Button(browser.settings.zoomBySite.isEmpty ? "Reset" : "Reset \(browser.settings.zoomBySite.count)") { browser.settings.zoomBySite = [:] }.disabled(browser.settings.zoomBySite.isEmpty)
-            } label: { Explained("Sites with their own zoom", "Pontil remembers the size you choose for each site.") }
-            Picker("Smallest text", selection: $browser.settings.minimumFontSize) {
-                Text("Any size").tag(0)
-                ForEach([9, 10, 11, 12, 14, 16, 18, 20, 24], id: \.self) { Text("\($0) points").tag($0) }
+            Section("Reader") {
+                SettingRow("Font") { Choice("Font", $browser.settings.readerFont, SharedSettings.ReaderFont.allCases) { $0.name } }
+                AmountRow(title: "Text size", amount: "\(browser.settings.readerSize)") {
+                    browser.settings.readerSize = max(14, browser.settings.readerSize - 1)
+                } more: {
+                    browser.settings.readerSize = min(32, browser.settings.readerSize + 1)
+                }
+                SettingRow("Page") { Choice("Page", $browser.settings.readerPaper, SharedSettings.ReaderPaper.allCases) { $0.name } }
+                SettingRow("Width") { Segments("Width", $browser.settings.readerWidth, SharedSettings.ReaderWidth.allCases) { $0.name } }
             }
-        }
-        Section("Reader") {
-            Picker("Font", selection: $browser.settings.readerFont) { ForEach(SharedSettings.ReaderFont.allCases, id: \.self) { Text($0.name).tag($0) } }
-            Stepper("Text size: \(browser.settings.readerSize) points", value: $browser.settings.readerSize, in: 14...32)
-            Picker("Page", selection: $browser.settings.readerPaper) { ForEach(SharedSettings.ReaderPaper.allCases, id: \.self) { Text($0.name).tag($0) } }
-            Picker("Width", selection: $browser.settings.readerWidth) { ForEach(SharedSettings.ReaderWidth.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
-        }
-        Section {
-            Picker("Videos start by themselves", selection: $browser.settings.autoplay) {
-                Text("Always").tag(SharedSettings.Autoplay.all)
-                Text("Only without sound").tag(SharedSettings.Autoplay.silent)
-                Text("Never").tag(SharedSettings.Autoplay.never)
+            Section {
+                SettingRow("Videos start by themselves") { Choice("Videos start by themselves", $browser.settings.autoplay, [.all: "Always", .silent: "Only without sound", .never: "Never"]) }
+                SwitchRow("Predict words while typing", isOn: $browser.settings.predictsText)
+                SwitchRow("Print page backgrounds", isOn: $browser.settings.printsBackgrounds)
+                SwitchRow("Tab key moves between links", isOn: $browser.settings.tabKeyFocusesLinks)
+            } header: { Text("Behavior") } footer: { Text("Video and prediction changes apply to newly opened tabs.") }
+            Section("Advanced") {
+                SwitchRow("JavaScript", "Most websites stop working without it", isOn: $browser.settings.runsJavaScript)
+                SwitchRow("Web Inspector", "Lets you look inside pages", isOn: $browser.settings.allowsInspector)
             }
-            Toggle("Predict words while typing", isOn: $browser.settings.predictsText)
-            Toggle("Print page backgrounds", isOn: $browser.settings.printsBackgrounds)
-            Toggle("Tab key moves between links", isOn: $browser.settings.tabKeyFocusesLinks)
-        } header: { Text("Behavior") } footer: { Text("Video and prediction changes apply to newly opened tabs.").foregroundStyle(.secondary) }
-        Section("Advanced") {
-            Toggle(isOn: $browser.settings.runsJavaScript) { Explained("Allow JavaScript", "Most websites stop working without it.") }
-            Toggle("Allow the Web Inspector", isOn: $browser.settings.allowsInspector)
         }
     }
 }
@@ -431,54 +450,57 @@ private struct PrivacySettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section("Protection") {
-            Toggle(isOn: $browser.settings.blocksAds) { Explained("Block ads and trackers", status) }
-            if case .updating = browser.blocker.status { ProgressView().controlSize(.small) } else { Button("Update Block Lists") { browser.blocker.updateNow() } }
+        Groups {
+            Section("Protection") {
+                SwitchRow("Block ads and trackers", isOn: $browser.settings.blocksAds)
+                SettingRow("Block lists", status) {
+                    if case .updating = browser.blocker.status { ProgressView().controlSize(.small) } else { Button("Update") { browser.blocker.updateNow() }.buttonStyle(.standard) }
+                }
+                SettingRow("Use encrypted connections", "Stops others on the network from reading pages") {
+                    Choice("Use encrypted connections", $browser.settings.httpsMode, [.prefer: "When possible", .strict: "Always", .off: "When the site asks"])
+                }
+                SwitchRow("Warn about dangerous sites", "Checks addresses against known fraud lists", isOn: $browser.settings.warnsAboutFraud)
+                SwitchRow("Let sites open windows by themselves", isOn: $browser.settings.allowsPopUps)
+                SwitchRow("Remove trackers from copied links", "Drops codes such as utm_source and fbclid", isOn: $browser.settings.cleansLinks)
+            }
             if !browser.settings.allowedSites.isEmpty {
-                DisclosureGroup("Allowed on \(browser.settings.allowedSites.count) sites") {
+                Section("Sites allowed to show ads") {
                     ForEach(browser.settings.allowedSites.sorted(), id: \.self) { site in
-                        LabeledContent(site) { Button("Block Again") { browser.settings.allowedSites.remove(site) } }
+                        SettingRow(site) { Button("Block Again") { browser.settings.allowedSites.remove(site) }.buttonStyle(.standard) }
                     }
                 }
             }
-            Picker(selection: $browser.settings.httpsMode) {
-                Text("When possible").tag(SharedSettings.HTTPSMode.prefer)
-                Text("Always, or don't open the page").tag(SharedSettings.HTTPSMode.strict)
-                Text("Only when the site asks").tag(SharedSettings.HTTPSMode.off)
-            } label: { Explained("Use encrypted connections", "Stops others on the network from reading pages.") }
-            Toggle(isOn: $browser.settings.warnsAboutFraud) { Explained("Warn about dangerous sites", "Checks addresses against known fraud lists.") }
-            Toggle("Let sites open windows by themselves", isOn: $browser.settings.allowsPopUps)
-            Toggle(isOn: $browser.settings.cleansLinks) { Explained("Remove trackers from copied links", "Drops codes such as utm_source and fbclid.") }
-        }
-        Section("History") {
-            Toggle("Remember pages I visit", isOn: $browser.settings.remembersHistory)
-            Toggle(isOn: $browser.settings.clearsOnQuit) { Explained("Clear history and website data when I quit", "Signs you out of websites every time.") }
-        }
-        Section {
-            Picker("From", selection: $range) { ForEach(Range.allCases) { Text($0.rawValue).tag($0) } }
-            Toggle("History", isOn: $clearsHistory)
-            Toggle(isOn: $clearsData) { Explained("Cookies and website data", "Signs you out of most websites.") }
-            HStack {
-                Button("Clear Now…") { asks = true }.disabled(isClearing || !(clearsHistory || clearsData))
-                if isClearing { ProgressView().controlSize(.small) }
+            Section("History") {
+                SwitchRow("Remember pages I visit", isOn: $browser.settings.remembersHistory)
+                SwitchRow("Clear everything when I quit", "History and website data, which signs you out of websites", isOn: $browser.settings.clearsOnQuit)
             }
-            .confirmationDialog("Clear this data?", isPresented: $asks) {
-                Button("Clear", role: .destructive) {
-                    isClearing = true
-                    Task {
-                        await browser.clear(since: range.start, history: clearsHistory, websiteData: clearsData)
-                        isClearing = false
-                    }
+            Section("Clear browsing data") {
+                SettingRow("From") { Choice("From", $range, Range.allCases) { $0.rawValue } }
+                SwitchRow("History", isOn: $clearsHistory)
+                SwitchRow("Cookies and website data", "Signs you out of most websites", isOn: $clearsData)
+                HStack(spacing: Theme.margin) {
+                    Spacer()
+                    if isClearing { ProgressView().controlSize(.small) }
+                    Button("Clear Data…") { asks = true }.buttonStyle(.careful).disabled(isClearing || !(clearsHistory || clearsData))
                 }
-            } message: { Text(browser.sync.account == nil || !clearsHistory ? "This can't be undone." : "History also disappears from your other Macs. This can't be undone.") }
-        } header: { Text("Clear browsing data") }
+                .confirmationDialog("Clear this data?", isPresented: $asks) {
+                    Button("Clear", role: .destructive) {
+                        isClearing = true
+                        Task {
+                            await browser.clear(since: range.start, history: clearsHistory, websiteData: clearsData)
+                            isClearing = false
+                        }
+                    }
+                } message: { Text(browser.sync.account == nil || !clearsHistory ? "This can't be undone." : "History also disappears from your other Macs. This can't be undone.") }
+            }
+        }
     }
 
     private var status: String {
         switch browser.blocker.status {
         case .starting, .updating: "Preparing the lists…"
         case .basic: "Using the built-in list. The full lists load when you're online."
-        case .ready(let rules, let updated): "\(rules.formatted()) rules, updated \(updated.formatted(.relative(presentation: .named)))."
+        case .ready(let rules, let updated): "\(rules.formatted()) rules, updated \(updated.formatted(.relative(presentation: .named)))"
         case .failed: "The lists couldn't be downloaded. Pontil will try again."
         }
     }
@@ -495,46 +517,45 @@ private struct PasswordSettings: View {
     var body: some View {
         @Bindable var browser = browser
         let vault = browser.passwords
-        Section {
-            Toggle(isOn: $browser.settings.savesPasswords) { Explained("Offer to save and fill passwords", "Encrypted on this Mac, and again before syncing.") }
-            LabeledContent {
-                Button("Choose File…") { importFile() }
-            } label: { Explained("Import passwords", "Reads the CSV file that Chrome, Safari, Firefox and password managers export.") }
-            if let message { Text(message).foregroundStyle(.secondary) }
-        }
-        Section {
-            if vault.isLocked {
-                Label("macOS didn't let Pontil open its Keychain item. Quit and reopen Pontil to try again.", systemImage: "lock.trianglebadge.exclamationmark")
-            } else if vault.logins.isEmpty {
-                Text("No saved passwords.").foregroundStyle(.secondary)
-            } else {
-                TextField("Search", text: $query, prompt: Text("Search passwords"))
-                ForEach(vault.logins.filter { query.isEmpty || $0.host.localizedCaseInsensitiveContains(query) || $0.username.localizedCaseInsensitiveContains(query) }) { login in
-                    LabeledContent {
-                        HStack {
-                            if shown?.id == login.id { Text(shown?.password ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled) }
-                            Button("Show", systemImage: shown?.id == login.id ? "eye.slash" : "eye") { toggle(login) }
-                            Button("Copy", systemImage: "doc.on.doc") { copy(login) }
-                            Button("Delete", systemImage: "trash") { Task { await vault.remove(login) } }
-                        }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    } label: {
-                        HStack {
-                            AddressIcon(url: URL(string: "https://\(login.host)")!, size: 20)
-                            Explained(login.host, login.username.isEmpty ? "No username" : login.username)
+        Groups {
+            Section {
+                SwitchRow("Offer to save and fill passwords", "Encrypted on this Mac, and again before syncing", isOn: $browser.settings.savesPasswords)
+                SettingRow("Import passwords", message ?? "Reads the CSV file that other browsers and password managers export") {
+                    Button("Choose File…") { importFile() }.buttonStyle(.standard)
+                }
+            }
+            Section("Saved passwords") {
+                if vault.isLocked {
+                    Caption("Pontil can't open its Keychain item", "Quit and reopen Pontil, then allow access when macOS asks")
+                } else if vault.logins.isEmpty {
+                    Text("No saved passwords yet").foregroundStyle(.secondary)
+                } else {
+                    TextField("Search passwords", text: $query).field()
+                    ForEach(vault.logins.filter { query.isEmpty || $0.host.localizedCaseInsensitiveContains(query) || $0.username.localizedCaseInsensitiveContains(query) }) { login in
+                        HStack(spacing: Theme.inset) {
+                            AddressIcon(url: URL(string: "https://\(login.host)")!, size: 24)
+                            SettingRow(login.host, login.username.isEmpty ? "No username" : login.username) {
+                                if shown?.id == login.id { Text(shown?.password ?? "").font(.system(size: 13, design: .monospaced)).textSelection(.enabled) }
+                                HStack(spacing: 0) {
+                                    Button(shown?.id == login.id ? "Hide" : "Show", systemImage: shown?.id == login.id ? "eye.slash" : "eye") { toggle(login) }.help("Show or hide")
+                                    Button("Copy", systemImage: "doc.on.doc") { copy(login) }.help("Copy")
+                                    Button("Delete", systemImage: "trash") { Task { await vault.remove(login) } }.help("Delete")
+                                }
+                                .buttonStyle(QuietButtonStyle())
+                            }
                         }
                     }
                 }
             }
-        } header: { Text("Saved passwords") }
-        if !browser.settings.neverSaveSites.isEmpty {
-            Section("Never saved") {
-                ForEach(browser.settings.neverSaveSites.sorted(), id: \.self) { site in
-                    LabeledContent(site) { Button("Remove") { browser.settings.neverSaveSites.remove(site) } }
+            if !browser.settings.neverSaveSites.isEmpty {
+                Section("Never saved") {
+                    ForEach(browser.settings.neverSaveSites.sorted(), id: \.self) { site in
+                        SettingRow(site) { Button("Remove") { browser.settings.neverSaveSites.remove(site) }.buttonStyle(.standard) }
+                    }
                 }
             }
         }
-        Section {}.task { await vault.load() }
+        .task { await vault.load() }
     }
 
     private func toggle(_ login: SavedLogin) {
@@ -578,23 +599,23 @@ private struct ShortcutSettings: View {
 
     var body: some View {
         @Bindable var browser = browser
-        Section("Gestures") {
-            Toggle("Swipe with two fingers to go back and forward", isOn: $browser.settings.swipeNavigates)
-            Toggle("Swipe over the sidebar to change Space", isOn: $browser.settings.swipeSwitchesSpaces)
-            Toggle("Pinch to zoom pages", isOn: $browser.settings.pinchZooms)
-        }
-        Section {
-            Text("Click a shortcut, then press the new keys. Press ⌫ to remove it or ⎋ to cancel.").foregroundStyle(.secondary)
-            if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-            if !browser.settings.shortcuts.isEmpty { Button("Restore Original Shortcuts") { browser.settings.shortcuts = [:] } }
-        }
-        ForEach(Command.Group.allCases, id: \.self) { group in
-            Section(group.rawValue) {
-                ForEach(Command.allCases.filter { $0.group == group }) { command in
-                    LabeledContent(command.title.replacing("…", with: "")) {
-                        HStack {
+        Groups {
+            Section("Gestures") {
+                SwitchRow("Go back and forward", "Swipe with two fingers on a page", isOn: $browser.settings.swipeNavigates)
+                SwitchRow("Change Space", "Swipe with two fingers over the sidebar", isOn: $browser.settings.swipeSwitchesSpaces)
+                SwitchRow("Zoom pages", "Pinch with two fingers", isOn: $browser.settings.pinchZooms)
+            }
+            Section("Keys") {
+                SettingRow("Change a shortcut", problem ?? "Click it and press the new keys. ⌫ removes it and ⎋ cancels.") {
+                    Button("Restore All") { browser.settings.shortcuts = [:] }.buttonStyle(.standard).disabled(browser.settings.shortcuts.isEmpty)
+                }
+            }
+            ForEach(Command.Group.allCases, id: \.self) { group in
+                Section(group.rawValue) {
+                    ForEach(Command.allCases.filter { $0.group == group }) { command in
+                        SettingRow(command.title.replacing("…", with: "")) {
                             if browser.settings.shortcuts[command.rawValue] != nil {
-                                Button("Undo", systemImage: "arrow.uturn.backward") { browser.settings.shortcuts[command.rawValue] = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Use the original shortcut")
+                                Button("Undo", systemImage: "arrow.uturn.backward") { browser.settings.shortcuts[command.rawValue] = nil }.buttonStyle(QuietButtonStyle()).help("Use the original shortcut")
                             }
                             ShortcutField(combo: command.combo, isRecording: recording == command) { recording = recording == command ? nil : command } record: { assign($0, to: command) }
                         }
@@ -627,13 +648,12 @@ private struct ShortcutField: View {
 
     var body: some View {
         Button(action: toggle) {
-            Text(isRecording ? "Press keys…" : combo?.symbols ?? "None").monospacedDigit()
+            Text(isRecording ? "Press keys…" : combo?.symbols ?? "None").fontWeight(.medium).monospacedDigit()
                 .foregroundStyle(isRecording ? AnyShapeStyle(.tint) : combo == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
-                .frame(minWidth: 84).padding(.vertical, 4).padding(.horizontal, 8)
-                .background(.primary.opacity(0.06), in: .capsule)
-                .overlay { if isRecording { Capsule().strokeBorder(.tint, lineWidth: 2) } }
+                .frame(width: 104, height: Theme.control)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowButtonStyle(rest: Theme.rest))
+        .overlay { if isRecording { RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(.tint, lineWidth: 2) } }
         .background { if isRecording { KeyCatcher(caught: record, cancel: toggle) } }
     }
 
@@ -672,25 +692,26 @@ private struct ExtensionSettings: View {
 
     var body: some View {
         let manager = browser.extensions
-        Section {
-            LabeledContent {
-                Button("Add Extension…") { choose() }.disabled(isInstalling)
-            } label: { Explained("Add from a file", "Choose an extension's folder, .zip or .crx. Extensions made for Safari work best, and many made for Chrome do too.") }
-            if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-        }
-        Section("Installed") {
-            if manager.installed.isEmpty { Text("No extensions yet.").foregroundStyle(.secondary) }
-            ForEach(manager.installed) { item in
-                LabeledContent {
-                    HStack {
-                        if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) } }
-                        Button("Remove", systemImage: "trash") { manager.remove(item) }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
-                        Toggle("On", isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.switch)
-                    }
-                } label: {
-                    HStack {
-                        if let icon = item.context.webExtension.icon(for: CGSize(width: 32, height: 32)) { Image(nsImage: icon).resizable().frame(width: 28, height: 28) } else { Image(systemName: "puzzlepiece.extension").frame(width: 28) }
-                        Explained(item.name, item.context.webExtension.displayDescription ?? "Version \(item.version)")
+        Groups {
+            Section {
+                SettingRow("Add an extension", problem ?? "Choose a folder, .zip or .crx. Those made for Safari work best, and many made for Chrome do too.") {
+                    Button("Choose…") { choose() }.buttonStyle(.main).disabled(isInstalling)
+                }
+            }
+            Section("Installed") {
+                if manager.installed.isEmpty { Text("No extensions yet").foregroundStyle(.secondary) }
+                ForEach(manager.installed) { item in
+                    HStack(spacing: Theme.inset) {
+                        if let icon = item.context.webExtension.icon(for: CGSize(width: 32, height: 32)) {
+                            Image(nsImage: icon).resizable().frame(width: 24, height: 24)
+                        } else {
+                            ColorTile(symbol: "puzzlepiece.extension", color: Palette.purple)
+                        }
+                        SettingRow(item.name, item.context.webExtension.displayDescription ?? "Version \(item.version)") {
+                            if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) }.buttonStyle(.standard) }
+                            Button("Remove", systemImage: "trash") { manager.remove(item) }.buttonStyle(QuietButtonStyle()).help("Remove")
+                            Toggle(item.name, isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.switch)
+                        }
                     }
                 }
             }
@@ -721,19 +742,20 @@ struct ImportSettings: View {
     @State private var results: [URL: String] = [:]
 
     var body: some View {
-        Section {
-            if profiles.isEmpty { Text("No other browsers found.").foregroundStyle(.secondary) }
-            ForEach(profiles) { profile in
-                LabeledContent {
-                    if busy == profile.folder { ProgressView().controlSize(.small) } else { Button("Import") { run(profile) }.disabled(busy != nil) }
-                } label: { Explained(profile.name, results[profile.folder] ?? "Bookmarks and history") }
+        Groups {
+            Section {
+                if profiles.isEmpty { Text("No other browsers found").foregroundStyle(.secondary) }
+                ForEach(profiles) { profile in
+                    SettingRow(profile.name, results[profile.folder] ?? "Bookmarks and history") {
+                        if busy == profile.folder { ProgressView().controlSize(.small) } else { Button("Import") { run(profile) }.buttonStyle(.standard).disabled(busy != nil) }
+                    }
+                }
+            } header: { Text("From this Mac") } footer: { Text("Pontil only reads the other browser's files and never changes them. Importing twice doesn't create copies.") }
+            Section("From a file") {
+                SettingRow("Bookmarks file", results[URL(filePath: "/")] ?? "The bookmarks.html file that every browser can export") {
+                    Button("Choose File…") { chooseFile() }.buttonStyle(.standard)
+                }
             }
-        } footer: { Text("Pontil only reads the other browser's files. It never changes them. Importing twice doesn't create copies.").foregroundStyle(.secondary) }
-        Section {
-            LabeledContent {
-                Button("Choose File…") { chooseFile() }
-            } label: { Explained("Bookmarks file", "The bookmarks.html file that every browser can export.") }
-            if let text = results[URL(filePath: "/")] { Text(text).foregroundStyle(.secondary) }
         }
         .task { profiles = await Self.find() }
     }

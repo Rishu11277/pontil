@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import PontilCore
+import SwiftUI
 import WebKit
 
 /// Everything that is shared between windows: Spaces, pins, bookmarks, settings and services.
@@ -64,7 +65,7 @@ final class Browser {
         await reload(Set(RecordKind.allCases))
         if spaces.isEmpty {
             // Fixed identifiers, so two new Macs that sign in to one account share these instead of doubling them.
-            let first = Space(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "Home", symbol: "circle.hexagongrid", tint: .ember, order: 0)
+            let first = Space(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "Home", symbol: "circle.hexagongrid", tint: .cobalt, order: 0)
             spaces = [first]
             // Dated in the past, so an account's existing copy always wins over this default.
             try? await database.save(first, kind: .space, id: first.id.uuidString, at: Date(timeIntervalSince1970: 1))
@@ -125,6 +126,9 @@ final class Browser {
         show(model, frame: frame)
         return model
     }
+
+    /// The color of the Space in front, for windows that belong to no Space.
+    var accent: Color { activeWindow.flatMap { $0.isPrivate ? nil : $0.tint } ?? spaces.first?.tint.color ?? Palette.blue }
 
     var canReopenWindow: Bool { !closedWindows.isEmpty }
 

@@ -8,20 +8,20 @@ struct FindBar: View {
 
     var body: some View {
         let state = window.find ?? .init()
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon).padding(.trailing, Theme.inset)
             TextField("Find on page", text: Binding(get: { state.text }, set: { window.find?.text = $0; window.findNext() }))
                 .textFieldStyle(.plain).focused($isFocused).frame(width: 190)
                 .onSubmit { window.findNext(backwards: NSEvent.modifierFlags.contains(.shift)); isFocused = true }
                 .onExitCommand { window.hideFind() }
-            if !state.text.isEmpty, !state.found { Text("Not found").font(.callout).foregroundStyle(.secondary) }
+            if !state.text.isEmpty, !state.found { Text("Not found").foregroundStyle(.secondary).padding(.trailing, 8) }
             Button("Previous", systemImage: "chevron.up") { window.findNext(backwards: true) }.disabled(state.text.isEmpty)
             Button("Next", systemImage: "chevron.down") { window.findNext() }.disabled(state.text.isEmpty)
             Button("Done", systemImage: "xmark") { window.hideFind() }
         }
-        .buttonStyle(QuietButtonStyle(size: 26))
-        .padding(.leading, 14).padding(.trailing, 8).frame(height: 42)
-        .glassEffect(Theme.glass, in: .capsule)
+        .buttonStyle(QuietButtonStyle())
+        .padding(.leading, 16).padding(.trailing, Theme.inset).frame(height: 48)
+        .floating()
         .onAppear { isFocused = true }
     }
 }
@@ -35,47 +35,32 @@ struct PageControls: View {
     @State private var anchor: NSView?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                SiteIcon(image: tab.icon, title: tab.host, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tab.host).font(.headline).lineLimit(1)
-                    Text(connection).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: Theme.inset) {
+                SiteIcon(image: tab.icon, title: tab.host, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tab.host).font(Theme.heading).lineLimit(1)
+                    Text(connection).font(Theme.small).foregroundStyle(.secondary)
                 }
-                Spacer()
             }
             if tab.url?.isWeb == true {
-                Toggle(isOn: Binding(get: { tab.isBlockingAllowed && browser.settings.blocksAds }, set: { _ in tab.toggleBlockingForSite() })) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Block ads and trackers")
-                        Text(blocking).font(.caption).foregroundStyle(.secondary).contentTransition(.numericText())
-                    }
-                }
-                .toggleStyle(.switch).disabled(!browser.settings.blocksAds)
+                SwitchRow("Block ads and trackers", blocking, isOn: Binding(get: { tab.isBlockingAllowed && browser.settings.blocksAds }, set: { _ in tab.toggleBlockingForSite() }))
+                    .disabled(!browser.settings.blocksAds)
             }
-            HStack {
-                Text("Zoom")
-                Spacer()
-                Button("Smaller", systemImage: "minus") { tab.zoomOut() }
-                Button { tab.setZoom(browser.settings.defaultZoom) } label: { Text(tab.zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(width: 48) }
-                    .buttonStyle(.plain).help("Use the default size")
-                Button("Larger", systemImage: "plus") { tab.zoomIn() }
-            }
-            .buttonStyle(QuietButtonStyle(size: 26))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            AmountRow(title: "Zoom", amount: tab.zoom.formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
                 action(tab.isBookmarked ? "Saved" : "Bookmark", tab.isBookmarked ? "bookmark.fill" : "bookmark") { window.toggleBookmark() }
                 action("Copy Link", "link") { window.copyLink() }
                 action("Share", "square.and.arrow.up") { window.share() }
                 action("Reader", "text.page") { tab.toggleReader() }
                 action("Pop Out", "pip.enter") { tab.togglePictureInPicture() }
-                action("Find", "text.magnifyingglass") { window.showFind() }
+                action("Ask", "sparkles") { if !window.isAssistantVisible { window.toggleAssistant() } }
                 action("PDF", "arrow.down.doc") { tab.exportPDF() }
                 action("Print", "printer") { tab.printPage() }
             }
             let buttons = window.isPrivate ? [] : browser.extensions.buttons
             if !buttons.isEmpty {
-                Divider()
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     ForEach(buttons) { item in
                         let action = item.context.action(for: tab)
                         Button { browser.extensions.perform(item, in: tab, from: anchor) } label: {
@@ -85,14 +70,14 @@ struct PageControls: View {
                                     if let badge = action?.badgeText, !badge.isEmpty { Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 3).background(.tint, in: .capsule).foregroundStyle(.white).offset(x: 6, y: 4) }
                                 }
                         }
-                        .buttonStyle(QuietButtonStyle(size: 34)).disabled(action?.isEnabled == false)
+                        .buttonStyle(QuietButtonStyle(size: Theme.control)).disabled(action?.isEnabled == false)
                         .help(action?.label.isEmpty == false ? action!.label : item.name).accessibilityLabel(item.name)
                     }
                 }
                 .background(AnchorReader { anchor = $0 })
             }
         }
-        .padding(18).frame(width: 330).tint(window.tint)
+        .padding(16).frame(width: 320).tint(window.tint)
     }
 
     private var connection: String {
@@ -114,24 +99,13 @@ struct PageControls: View {
             // Let the popover close first, so sheets and the share menu have a window to attach to.
             Task { run() }
         } label: {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(height: 18)
-                Text(title).font(.caption2).lineLimit(1)
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(Theme.symbol).frame(height: Theme.icon)
+                Text(title).font(Theme.small).lineLimit(1)
             }
-            .frame(maxWidth: .infinity).frame(height: 50).contentShape(.rect)
+            .frame(maxWidth: .infinity).frame(height: 56)
         }
-        .buttonStyle(TileButtonStyle())
-    }
-}
-
-struct TileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Tile(configuration: configuration) }
-    private struct Tile: View {
-        let configuration: Configuration
-        @State private var isHovered = false
-        var body: some View {
-            configuration.label.background(.primary.opacity(configuration.isPressed ? 0.16 : isHovered ? 0.11 : 0.06), in: .rect(cornerRadius: Theme.radius(14))).onHover { isHovered = $0 }
-        }
+        .buttonStyle(RowButtonStyle(rest: Theme.rest))
     }
 }
 
@@ -142,52 +116,55 @@ struct LoginOfferView: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             switch offer.kind {
             case .fill(let logins):
                 header("key.fill", "Sign in to \(offer.site.host)")
                 ForEach(logins.prefix(4)) { login in
                     Button { fill(login) } label: {
-                        HStack {
-                            Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
+                        HStack(spacing: Theme.inset) {
+                            Image(systemName: "person").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
                             Text(login.username.isEmpty ? login.host : login.username).lineLimit(1)
                             Spacer()
-                            Image(systemName: "touchid").foregroundStyle(.secondary)
+                            Image(systemName: "touchid").font(Theme.symbol).foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 10).frame(height: 34).contentShape(.rect)
+                        .padding(.horizontal, Theme.inset).frame(height: Theme.control)
                     }
-                    .buttonStyle(RowButtonStyle())
+                    .buttonStyle(RowButtonStyle(rest: Theme.rest))
                 }
             case .suggest(let password):
                 header("key.fill", "Use a strong password?")
                 Text(password).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                 HStack {
-                    Button("Use Password") { use(password) }.buttonStyle(.glassProminent)
-                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.glass)
+                    Button("Use Password") { use(password) }.buttonStyle(.main)
+                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.standard)
                 }
             case .save(let login, let isUpdate):
                 header("key.fill", isUpdate ? "Update the password for \(login.site.host)?" : "Save the password for \(login.site.host)?")
                 if !login.username.isEmpty { Text(login.username).foregroundStyle(.secondary).lineLimit(1) }
                 HStack {
-                    Button(isUpdate ? "Update" : "Save") { save(login) }.buttonStyle(.glassProminent)
-                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.glass)
+                    Button(isUpdate ? "Update" : "Save") { save(login) }.buttonStyle(.main)
+                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.standard)
                     if !isUpdate {
                         Spacer()
                         Button("Never") {
                             browser.passwords.neverSave(for: login.site)
                             tab.offeredLogin = nil
                         }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .buttonStyle(.standard)
                     }
                 }
             }
         }
-        .padding(16).frame(width: 310, alignment: .leading)
-        .glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.radius(24)))
+        .padding(16).frame(width: 320, alignment: .leading)
+        .floating()
     }
 
     private func header(_ symbol: String, _ text: String) -> some View {
-        Label { Text(text).fontWeight(.semibold).lineLimit(2) } icon: { Image(systemName: symbol).foregroundStyle(.tint) }
+        HStack(spacing: Theme.inset) {
+            ColorTile(symbol: symbol, color: Palette.amber)
+            Text(text).font(Theme.heading).lineLimit(2)
+        }
     }
 
     private func fill(_ login: SavedLogin) {
@@ -217,7 +194,7 @@ struct LoginOfferView: View {
 
 /// Questions about the page, answered on this Mac.
 struct AssistantPanel: View {
-    static let width: CGFloat = 330
+    static let width: CGFloat = 320
     let window: WindowModel
     let tab: Tab
     @State private var question = ""
@@ -227,12 +204,12 @@ struct AssistantPanel: View {
         let assistant = window.assistant
         VStack(spacing: 12) {
             HStack {
-                Label("Ask This Page", systemImage: "sparkles").font(.headline)
+                Text("Ask This Page").font(Theme.heading)
                 Spacer()
                 if !assistant.messages.isEmpty { Button("Start Over", systemImage: "arrow.counterclockwise") { assistant.reset() }.help("Start over") }
                 Button("Close", systemImage: "xmark") { window.toggleAssistant() }.help("Close")
             }
-            .buttonStyle(QuietButtonStyle(size: 26))
+            .buttonStyle(QuietButtonStyle())
             if let reason = Assistant.unavailableReason {
                 Spacer()
                 ContentUnavailableView("Not available", systemImage: "sparkles", description: Text(reason))
@@ -241,8 +218,8 @@ struct AssistantPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if assistant.messages.isEmpty {
-                            Text("Apple Intelligence reads this page on your Mac. Nothing is sent anywhere.").font(.callout).foregroundStyle(.secondary)
-                            Button("Summarize This Page", systemImage: "text.line.3.summary") { assistant.summarize(tab) }.buttonStyle(.glass)
+                            Text("Apple Intelligence reads this page on your Mac. Nothing is sent anywhere.").foregroundStyle(.secondary)
+                            Button("Summarize This Page", systemImage: "text.line.3.summary") { assistant.summarize(tab) }.buttonStyle(.standard)
                         }
                         ForEach(assistant.messages) { message in bubble(message) }
                         if assistant.isAnswering, assistant.messages.last?.text.isEmpty != false || assistant.messages.last?.role == .person {
@@ -252,8 +229,7 @@ struct AssistantPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .defaultScrollAnchor(.bottom, for: .sizeChanges).scrollIndicators(.never)
-                TextField("Ask about this page", text: $question).textFieldStyle(.plain).focused($isFocused)
-                    .padding(.horizontal, 14).frame(height: 38).background(.primary.opacity(0.07), in: .capsule)
+                TextField("Ask about this page", text: $question).focused($isFocused).field()
                     .onSubmit {
                         assistant.ask(question.trimmingCharacters(in: .whitespacesAndNewlines), about: tab)
                         question = ""
@@ -263,19 +239,19 @@ struct AssistantPanel: View {
             }
         }
         .padding(16).frame(width: Self.width).frame(maxHeight: .infinity)
-        .glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.panelRadius))
+        .floating()
         .onAppear { isFocused = true }
     }
 
     @ViewBuilder private func bubble(_ message: Assistant.Message) -> some View {
         switch message.role {
         case .person:
-            Text(message.text).padding(.horizontal, 12).padding(.vertical, 8).background(.tint.opacity(0.18), in: .rect(cornerRadius: 14))
+            Text(message.text).padding(.horizontal, 12).padding(.vertical, 8).background(.tint.opacity(0.14), in: .rect(cornerRadius: Theme.controlRadius))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .model:
             let text = (try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text)
             Text(text).textSelection(.enabled).lineSpacing(3)
-        case .note: Label(message.text, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+        case .note: Text(message.text).foregroundStyle(.secondary)
         }
     }
 }
@@ -291,19 +267,19 @@ struct ReaderView: View {
     var body: some View {
         ReaderHost(html: html, article: article, insets: insets) { [weak tab] url in tab?.load(url) }
             .overlay(alignment: .topTrailing) {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     Button("Smaller Text", systemImage: "textformat.size.smaller") { browser.settings.readerSize = max(14, browser.settings.readerSize - 1) }
                     Button("Larger Text", systemImage: "textformat.size.larger") { browser.settings.readerSize = min(32, browser.settings.readerSize + 1) }
                     Menu {
                         Picker("Font", selection: Bindable(browser).settings.readerFont) { ForEach(SharedSettings.ReaderFont.allCases, id: \.self) { Text($0.name).tag($0) } }
                         Picker("Page", selection: Bindable(browser).settings.readerPaper) { ForEach(SharedSettings.ReaderPaper.allCases, id: \.self) { Text($0.name).tag($0) } }
                         Picker("Width", selection: Bindable(browser).settings.readerWidth) { ForEach(SharedSettings.ReaderWidth.allCases, id: \.self) { Text($0.name).tag($0) } }
-                    } label: { Image(systemName: "textformat").frame(width: 28, height: 28).contentShape(.rect) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Reader style")
+                    } label: { Image(systemName: "textformat") }
+                    .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize().accessibilityLabel("Reader style")
                     Button("Close Reader", systemImage: "xmark") { tab.toggleReader() }
                 }
-                .buttonStyle(QuietButtonStyle()).padding(.horizontal, 8).frame(height: 40).glassEffect(Theme.glass, in: .capsule)
-                .padding(14).padding(insets)
+                .buttonStyle(QuietButtonStyle()).padding(.horizontal, Theme.inset).frame(height: 48).floating()
+                .padding(16).padding(insets)
             }
     }
 

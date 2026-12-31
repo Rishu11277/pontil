@@ -2,12 +2,52 @@ import AppKit
 import PontilCore
 import SwiftUI
 
-/// A window whose controls live in the glass instead of a title bar.
-final class BrowserWindow: NSWindow {
+/// A window without a title bar. Its close button lines up with the icons in the column below it.
+class PlainWindow: NSWindow {
+    var areControlsVisible = true { didSet { for button in controls { button.isHidden = !areControlsVisible } } }
+    /// The middle of the close button, from the window's top left corner.
+    private let origin = CGPoint(x: Theme.margin + Theme.inset + 7, y: Theme.margin + Theme.control / 2)
+
+    convenience init(size: NSSize) {
+        self.init(
+            contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: true)
+        titlebarAppearsTransparent = true
+        titleVisibility = .hidden
+        isReleasedWhenClosed = false
+        isRestorable = false
+        // An empty toolbar gives the window macOS's softest corners. Its items would sit where our own controls do.
+        toolbar = NSToolbar()
+        toolbarStyle = .unified
+    }
+
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        placeControls()
+    }
+
+    private var controls: [NSButton] {
+        [.closeButton, .miniaturizeButton, .zoomButton].compactMap(standardWindowButton)
+    }
+
+    func placeControls() {
+        guard !styleMask.contains(.fullScreen), let first = controls.first, let bar = first.superview,
+            let container = bar.superview
+        else { return }
+        let height = origin.y * 2
+        let frame = NSRect(x: 0, y: self.frame.height - height, width: self.frame.width, height: height)
+        if container.frame != frame { container.frame = frame }
+        for (index, button) in controls.enumerated() {
+            let place = NSPoint(
+                x: origin.x - button.frame.width / 2 + CGFloat(index) * 22,
+                y: (bar.bounds.height - button.frame.height) / 2)
+            if button.frame.origin != place { button.setFrameOrigin(place) }
+        }
+    }
+}
+
+final class BrowserWindow: PlainWindow {
     weak var model: WindowModel?
-    /// Where the close button's center sits, measured from the window's top left corner.
-    var controlsOrigin = CGPoint(x: 28, y: 28) { didSet { placeControls() } }
-    var areControlsVisible = true { didSet { showControls() } }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let combo = KeyCombo(event: event) else { return super.performKeyEquivalent(with: event) }
@@ -27,34 +67,6 @@ final class BrowserWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) {
         if model?.dismissTopmost() != true { super.cancelOperation(sender) }
     }
-
-    override func layoutIfNeeded() {
-        super.layoutIfNeeded()
-        placeControls()
-    }
-
-    private var controls: [NSButton] {
-        [.closeButton, .miniaturizeButton, .zoomButton].compactMap(standardWindowButton)
-    }
-
-    func placeControls() {
-        guard !styleMask.contains(.fullScreen), let first = controls.first, let bar = first.superview,
-            let container = bar.superview
-        else { return }
-        let height = controlsOrigin.y * 2
-        let frame = NSRect(x: 0, y: self.frame.height - height, width: self.frame.width, height: height)
-        if container.frame != frame { container.frame = frame }
-        for (index, button) in controls.enumerated() {
-            let origin = NSPoint(
-                x: controlsOrigin.x - button.frame.width / 2 + CGFloat(index) * 23,
-                y: (bar.bounds.height - button.frame.height) / 2)
-            if button.frame.origin != origin { button.setFrameOrigin(origin) }
-        }
-    }
-
-    private func showControls() {
-        for button in controls { button.isHidden = !areControlsVisible }
-    }
 }
 
 final class BrowserWindowController: NSWindowController, NSWindowDelegate {
@@ -65,23 +77,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     init(model: WindowModel, frame: NSRect?) {
         self.model = model
-        let window = BrowserWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered, defer: true)
+        let window = BrowserWindow(size: NSSize(width: 1280, height: 820))
         super.init(window: window)
         window.model = model
         window.delegate = self
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isReleasedWhenClosed = false
-        window.isRestorable = false
         window.minSize = NSSize(width: 560, height: 380)
         window.collectionBehavior = [.fullScreenPrimary, .managed]
         window.tabbingMode = .disallowed
-        // An empty toolbar gives the window macOS's softest corners. Its items would sit where our glass does.
-        window.toolbar = NSToolbar()
-        window.toolbarStyle = .unified
         if model.isPrivate { window.appearance = NSAppearance(named: .darkAqua) }
 
         let host = NSHostingView(rootView: RootView(window: model).environment(Browser.shared))

@@ -24,29 +24,36 @@ private struct RecoveryKeyCard: View {
     @State private var isSaved = false
 
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("Save your recovery key", systemImage: "key.horizontal.fill").font(.title3.weight(.semibold))
-                Text("This is the only way back in if you forget your password. Nobody can reset it for you, because nobody else can read your data. Pontil won't show it again.")
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(key).font(.system(.title3, design: .monospaced)).textSelection(.enabled).padding(14).frame(maxWidth: .infinity)
-                    .background(.primary.opacity(0.06), in: .rect(cornerRadius: 12))
-                HStack {
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(key, forType: .string)
-                        isSaved = true
+        Groups {
+            Section {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: Theme.inset) {
+                        ColorTile(symbol: "key", color: Palette.amber)
+                        Text("Save your recovery key").font(Theme.heading)
                     }
-                    Button("Save as File…") {
-                        let panel = NSSavePanel()
-                        panel.nameFieldStringValue = "Pontil recovery key.txt"
-                        if panel.runModal() == .OK, let url = panel.url, (try? "Pontil recovery key\n\n\(key)\n".write(to: url, atomically: true, encoding: .utf8)) != nil { isSaved = true }
+                    Text("This is the only way back in if you forget your password. Nobody can reset it for you, because nobody else can read your data. Pontil won't show it again.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(key).font(.system(size: 13, weight: .medium, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity).frame(height: 48)
+                        .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
+                    HStack(spacing: Theme.margin) {
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(key, forType: .string)
+                            isSaved = true
+                        }
+                        .buttonStyle(.standard)
+                        Button("Save as File…") {
+                            let panel = NSSavePanel()
+                            panel.nameFieldStringValue = "Pontil recovery key.txt"
+                            if panel.runModal() == .OK, let url = panel.url, (try? "Pontil recovery key\n\n\(key)\n".write(to: url, atomically: true, encoding: .utf8)) != nil { isSaved = true }
+                        }
+                        .buttonStyle(.standard)
+                        Spacer()
+                        Button("Done", action: done).buttonStyle(.main).disabled(!isSaved)
                     }
-                    Spacer()
-                    Button("Done", action: done).buttonStyle(.borderedProminent).disabled(!isSaved)
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.vertical, 6)
         }
     }
 }
@@ -67,24 +74,31 @@ private struct SignIn: View {
     private enum Mode: String, CaseIterable { case create = "Create Account", signIn = "Sign In", recover = "Forgot Password" }
 
     var body: some View {
-        Section {
-            Explained2("The same browser on every Mac", "Spaces, pins, bookmarks, history, open tabs, passwords, extensions and settings. Everything is encrypted on your Mac before it leaves, so the server can't read any of it.")
-            Picker("Mode", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden()
-        }
-        Section {
-            TextField("Username", text: $username).textContentType(.username)
-            if mode == .recover { TextField("Recovery key", text: $recoveryKey) }
-            SecureField(mode == .recover ? "New password" : "Password", text: $password).textContentType(mode == .signIn ? .password : .newPassword)
-            if mode != .signIn { SecureField("Repeat password", text: $repeated) }
-            DisclosureGroup("Server") {
-                TextField("Address", text: $server)
-                if mode == .create { TextField("Invite code", text: $invite, prompt: Text("Only if the server asks for one")) }
-                if server != Links.syncServer.absoluteString { Button("Use the Pontil Server") { server = Links.syncServer.absoluteString } }
+        Groups {
+            Section {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Sync Spaces, pins, bookmarks, history, tabs, passwords, extensions and settings. Everything is encrypted on your Mac before it leaves, so the server can't read any of it.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Segments("Mode", $mode, Mode.allCases) { $0.rawValue }
+                }
+                .padding(.vertical, 6)
+                SettingRow("Username") { TextField("Username", text: $username).textContentType(.username).field().frame(width: 256) }
+                if mode == .recover { SettingRow("Recovery key") { TextField("Recovery key", text: $recoveryKey).field().frame(width: 256) } }
+                SettingRow(mode == .recover ? "New password" : "Password") { SecureField("Password", text: $password).textContentType(mode == .signIn ? .password : .newPassword).field().frame(width: 256) }
+                if mode != .signIn { SettingRow("Repeat password") { SecureField("Repeat password", text: $repeated).field().frame(width: 256) } }
+                HStack(spacing: Theme.margin) {
+                    if let text = problem ?? (username.isEmpty && password.isEmpty ? nil : hint) {
+                        Text(text).font(Theme.small).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Careful())).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 16)
+                    if isWorking { ProgressView().controlSize(.small) }
+                    Button(mode == .recover ? "Set New Password" : mode.rawValue, action: run).buttonStyle(.main).keyboardShortcut(.defaultAction).disabled(isWorking || hint != nil)
+                }
             }
-            HStack {
-                Button(mode == .recover ? "Set New Password" : mode.rawValue, action: run).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(isWorking || hint != nil)
-                if isWorking { ProgressView().controlSize(.small) }
-                if let text = problem ?? (username.isEmpty && password.isEmpty ? nil : hint) { Text(text).font(.callout).foregroundStyle(problem == nil ? Color.secondary : .red).fixedSize(horizontal: false, vertical: true) }
+            Section("Server") {
+                SettingRow("Address") { TextField("Address", text: $server).field().frame(width: 256) }
+                if mode == .create { SettingRow("Invite code", "Only if the server asks for one") { TextField("Invite code", text: $invite).field().frame(width: 256) } }
+                if server != Links.syncServer.absoluteString { SettingRow("Use the Pontil server") { Button("Use It") { server = Links.syncServer.absoluteString }.buttonStyle(.standard) } }
             }
         }
         .onChange(of: mode) { problem = nil }
@@ -132,45 +146,46 @@ private struct SignedIn: View {
 
     var body: some View {
         let sync = browser.sync
-        Section {
-            LabeledContent {
-                HStack {
-                    if sync.phase == .syncing { ProgressView().controlSize(.small) }
-                    Button("Sync Now") { Task { await sync.syncNow() } }.disabled(sync.phase == .syncing)
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Text(account.username.prefix(1).uppercased()).font(.title2.weight(.semibold)).foregroundStyle(.white).frame(width: 40, height: 40).background(.tint, in: .circle)
-                    Explained2(account.username, status)
+        Groups {
+            Section {
+                HStack(spacing: Theme.inset) {
+                    Text(account.username.prefix(1).uppercased()).font(Theme.heading).foregroundStyle(.white).frame(width: 32, height: 32).background(.tint, in: .circle)
+                    SettingRow(account.username, status) {
+                        if sync.phase == .syncing { ProgressView().controlSize(.small) }
+                        Button("Sync Now") { Task { await sync.syncNow() } }.buttonStyle(.standard).disabled(sync.phase == .syncing)
+                    }
                 }
             }
-        }
-        Section("What syncs") {
-            ForEach([("Spaces and pins", "circle.hexagongrid"), ("Bookmarks", "bookmark"), ("History", "clock"), ("Open tabs", "square.on.square"), ("Passwords", "key"), ("Extensions", "puzzlepiece.extension"), ("Settings and shortcuts", "gearshape")], id: \.0) { name, symbol in
-                Label(name, systemImage: symbol)
+            Section("What syncs") {
+                ForEach([("Spaces and pins", "square.grid.2x2", Palette.rose), ("Bookmarks", "bookmark", Palette.orange), ("History", "clock", Palette.teal), ("Open tabs", "square.on.square", Palette.blue), ("Passwords", "key", Palette.amber), ("Extensions", "puzzlepiece.extension", Palette.purple), ("Settings and shortcuts", "gearshape", Palette.gray)], id: \.0) { name, symbol, color in
+                    HStack(spacing: Theme.inset) {
+                        ColorTile(symbol: symbol, color: color)
+                        Text(name).fontWeight(.medium)
+                    }
+                }
             }
+            Section {
+                SettingRow("Password", "Your other Macs will need the new one") { Button("Change…") { dialog = .change }.buttonStyle(.standard) }
+                SettingRow("Sign out", "Everything stays on this Mac") { Button("Sign Out") { Task { await sync.signOut() } }.buttonStyle(.standard) }
+                SettingRow("Delete account", "Erases your data from the server for good") { Button("Delete…") { dialog = .delete }.buttonStyle(.careful) }
+            } header: { Text("Account") } footer: { Text("Server: \(account.server.host() ?? "")") }
         }
-        Section {
-            Button("Change Password…") { dialog = .change }
-            Button("Sign Out of This Mac") { Task { await sync.signOut() } }
-            Button("Delete Account…", role: .destructive) { dialog = .delete }
-        } footer: { Text("Signing out keeps everything on this Mac. Server: \(account.server.host() ?? "")").foregroundStyle(.secondary) }
         .sheet(item: $dialog) { which in
-            VStack(alignment: .leading, spacing: 14) {
-                Text(which == .change ? "Change password" : "Delete your account?").font(.title3.weight(.semibold))
+            VStack(alignment: .leading, spacing: 16) {
+                Text(which == .change ? "Change password" : "Delete your account?").font(Theme.title)
                 Text(which == .change ? "Your other Macs are signed out and need the new password. Your recovery key stays the same." : "This erases your data from the server for good. What's on your Macs stays. Enter your password to confirm.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                SecureField(which == .change ? "New password" : "Password", text: $password).textFieldStyle(.roundedBorder)
-                if let problem { Text(problem).foregroundStyle(.red).font(.callout) }
-                HStack {
+                SecureField(which == .change ? "New password" : "Password", text: $password).field()
+                if let problem { Text(problem).font(Theme.small).foregroundStyle(Careful()) }
+                HStack(spacing: Theme.margin) {
                     if isWorking { ProgressView().controlSize(.small) }
                     Spacer()
-                    Button("Cancel", role: .cancel) { close() }.keyboardShortcut(.cancelAction)
-                    Button(which == .change ? "Change Password" : "Delete Account", role: which == .delete ? .destructive : nil) { run(which) }
-                        .keyboardShortcut(.defaultAction).disabled(isWorking || password.count < (which == .change ? 10 : 1))
+                    Button("Cancel", role: .cancel) { close() }.buttonStyle(.standard).keyboardShortcut(.cancelAction)
+                    Button(which == .change ? "Change Password" : "Delete Account") { run(which) }
+                        .buttonStyle(which == .change ? .main : .careful).keyboardShortcut(.defaultAction).disabled(isWorking || password.count < (which == .change ? 10 : 1))
                 }
             }
-            .padding(22).frame(width: 400)
+            .padding(24).frame(width: 400).tint(browser.accent)
         }
     }
 
@@ -201,21 +216,6 @@ private struct SignedIn: View {
                 problem = SyncService.describe(error)
             }
             isWorking = false
-        }
-    }
-}
-
-private struct Explained2: View {
-    let title: String
-    let detail: String
-    init(_ title: String, _ detail: String) {
-        self.title = title
-        self.detail = detail
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).fontWeight(.medium)
-            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

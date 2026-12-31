@@ -15,7 +15,7 @@ enum DemoScene {
             for (path, title) in [("mail.html", "Mail"), ("calendar.html", "Calendar"), ("music.html", "Music"), ("notes.html", "Notes")] {
                 browser.pin(url: site.appending(path: path), title: title, in: window.spaceID)
             }
-            browser.addSpace(name: "Work", symbol: "briefcase", tint: .cobalt, isIsolated: false)
+            browser.addSpace(name: "Work", symbol: "briefcase", tint: .rose, isIsolated: false)
             browser.addSpace(name: "Reading", symbol: "book", tint: .moss, isIsolated: false)
             Task {
                 for name in ["article", "mail", "calendar", "music", "notes"] {

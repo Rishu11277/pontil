@@ -58,7 +58,7 @@ Steps 2 and 3 are needed because the app isn't notarized, which takes a paid App
 
 ## Shortcuts
 
-Every command can be changed under Settings › Shortcuts and Gestures.
+Every command can be changed under Settings › Shortcuts.
 
 | | | | |
 |---|---|---|---|

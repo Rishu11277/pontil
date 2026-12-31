@@ -121,7 +121,7 @@ final class WindowModel: NSObject, Identifiable {
         return group.compactMap(tab)
     }
     var isSidebarShown: Bool { Browser.shared.settings.layout == .sidebar && (isSidebarVisible || isSidebarPeeking) }
-    var tint: Color { isPrivate ? Theme.privateTint : (space?.tint.color ?? Theme.privateTint) }
+    var tint: Color { isPrivate ? Palette.indigo : (space?.tint.color ?? Palette.blue) }
 
     /// Tabs in the order the sidebar shows them, for keyboard stepping.
     private var orderedTabs: [Tab] {

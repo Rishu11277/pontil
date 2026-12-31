@@ -213,8 +213,8 @@ struct CommandBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Image(systemName: "magnifyingglass").font(.system(size: 19, weight: .medium)).foregroundStyle(.secondary)
+            HStack(spacing: Theme.inset) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).frame(width: 20)
                 CommandField(text: $model.text, placeholder: model.window.isPrivate ? "Search privately or enter an address" : "Search, or go anywhere") { action in
                     switch action {
                     case .up: model.move(-1)
@@ -223,25 +223,24 @@ struct CommandBar: View {
                     case .cancel: model.window.hideCommandBar()
                     }
                 }
-                .frame(height: 30)
+                .frame(height: 24)
             }
-            .padding(.horizontal, 22).frame(height: 62)
+            .padding(.horizontal, Theme.margin + Theme.inset).frame(height: 56)
             if !model.items.isEmpty {
-                Divider().padding(.horizontal, 14).opacity(0.6)
-                VStack(spacing: 2) {
+                Rectangle().fill(.primary.opacity(Theme.line)).frame(height: 1)
+                VStack(spacing: 4) {
                     ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                         CommandRow(item: item, isSelected: index == model.selected)
                             .onTapGesture { model.run(item, inBackground: NSEvent.modifierFlags.contains(.command)) }
                             .onContinuousHover { if case .active = $0, NSApp.currentEvent?.type == .mouseMoved { model.selected = index } }
                     }
                 }
-                .padding(8)
+                .padding(Theme.margin)
             }
         }
         .frame(width: 640)
-        .glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.radius(28)))
-        .shadow(color: .black.opacity(0.18), radius: 40, y: 18)
-        .padding(.top, 110).padding(.horizontal, 20)
+        .floating().shadow(color: .black.opacity(0.16), radius: 40, y: 18)
+        .padding(.top, 112).padding(.horizontal, 20)
         .accessibilityElement(children: .contain).accessibilityLabel("Command bar")
     }
 }
@@ -250,24 +249,26 @@ private struct CommandRow: View {
     let item: CommandItem
     let isSelected: Bool
 
+    private var soft: AnyShapeStyle { isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary) }
+
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: Theme.inset) {
             Group {
                 switch item.icon {
-                case .symbol(let name): Image(systemName: name).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
-                case .site(let url): AddressIcon(url: url, size: 18)
-                case .image(let image, let title): SiteIcon(image: image, title: title, size: 18)
+                case .symbol(let name): Image(systemName: name).font(Theme.symbol).foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                case .site(let url): AddressIcon(url: url)
+                case .image(let image, let title): SiteIcon(image: image, title: title)
                 }
             }
-            .frame(width: 22)
-            Text(item.title).lineLimit(1).layoutPriority(1)
-            if !item.detail.isEmpty { Text(item.detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
+            .frame(width: 20)
+            Text(item.title).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+            if !item.detail.isEmpty { Text(item.detail).foregroundStyle(soft).lineLimit(1).truncationMode(.middle) }
             Spacer(minLength: 8)
-            if !item.hint.isEmpty { Text(item.hint).font(.callout).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
+            if !item.hint.isEmpty { Text(item.hint).font(Theme.small).foregroundStyle(soft).lineLimit(1).fixedSize() }
         }
-        .font(.system(size: 14))
-        .padding(.horizontal, 14).frame(height: 40)
-        .background(isSelected ? AnyShapeStyle(.tint.opacity(0.20)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.radius(16)))
+        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .padding(.horizontal, Theme.inset).frame(height: 36)
+        .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.controlRadius))
         .contentShape(.rect)
         .accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -321,7 +322,7 @@ private struct CommandField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 21, weight: .regular)
+        field.font = .systemFont(ofSize: 18, weight: .regular)
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.cell?.usesSingleLineMode = true

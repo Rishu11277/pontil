@@ -2,44 +2,101 @@ import PontilCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Every size, corner, shade and color in Pontil comes from here, so nothing can drift apart.
+///
+/// Gaps are multiples of 4. Corners nest: the window's is 26, a panel sits 8 inside it (18), and a control 8 inside that (10).
 enum Theme {
-    private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    static var spring: Animation { reducesMotion ? .linear(duration: 0.12) : .smooth(duration: 0.34, extraBounce: 0.06) }
-    static var quick: Animation { reducesMotion ? .linear(duration: 0.1) : .smooth(duration: 0.18) }
-    static let privateTint = Color(red: 0.42, green: 0.38, blue: 0.72)
     private static var settings: SharedSettings { Browser.shared.settings }
+    private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var spring: Animation { reducesMotion ? .linear(duration: 0.12) : .smooth(duration: 0.32) }
+    static var quick: Animation { reducesMotion ? .linear(duration: 0.1) : .smooth(duration: 0.18) }
 
-    /// The gap between the window's edge and floating glass.
-    static var margin: CGFloat { settings.density == .compact ? 6 : 8 }
+    // Sizes
+    static let margin: CGFloat = 8
+    /// The height of every button and field.
+    static let control: CGFloat = 32
+    /// From the edge of a row to its icon, and from the icon to the text.
+    static let inset: CGFloat = 10
+    static let icon: CGFloat = 16
     static var rowHeight: CGFloat {
         switch settings.density {
-        case .compact: 29
-        case .regular: 34
-        case .roomy: 40
+        case .compact: 28
+        case .regular: 32
+        case .roomy: 36
         }
     }
-    static var topBarHeight: CGFloat { rowHeight + 10 }
 
-    /// Scales a corner by the person's roundness setting. Sizes are given for the softest setting.
-    static func radius(_ full: CGFloat) -> CGFloat { full * (0.25 + 0.75 * settings.roundness) }
-    static var panelRadius: CGFloat { radius(22) }
-    static var pageRadius: CGFloat { radius(20) }
-    static var rowRadius: CGFloat { radius(13) }
+    // Corners. The setting stretches or squares all of them together. Its default gives exactly these sizes.
+    private static func radius(_ size: CGFloat) -> CGFloat { size * (0.2 + 0.8 * settings.roundness / 0.7) }
+    static var panelRadius: CGFloat { radius(18) }
+    static var controlRadius: CGFloat { radius(10) }
+    static var tileRadius: CGFloat { radius(7) }
+
+    // Shades of the text color, for things that react to the pointer.
+    static let rest = 0.05
+    static let hover = 0.08
+    static let pressed = 0.13
+    static let line = 0.07
+
+    // Type. Body text is 13 points everywhere.
+    static let symbol = Font.system(size: 13, weight: .medium)
+    static let small = Font.system(size: 11)
+    static let label = Font.system(size: 11, weight: .semibold)
+    static let heading = Font.system(size: 13, weight: .semibold)
+    static let title = Font.system(size: 22, weight: .bold)
 
     static var glass: Glass { settings.glass == .clear ? .clear : .regular }
+}
+
+/// The only colors Pontil uses. White text is readable on every one of them.
+enum Palette {
+    static let gray = Color(hex: 0x6B7280)
+    static let rose = Color(hex: 0xCB2F68)
+    static let ember = Color(hex: 0xCC4015)
+    static let orange = Color(hex: 0xC25600)
+    static let amber = Color(hex: 0x946400)
+    static let green = Color(hex: 0x1F7D3A)
+    static let teal = Color(hex: 0x0B7A85)
+    static let blue = Color(hex: 0x2F6BE6)
+    static let indigo = Color(hex: 0x5B5BD6)
+    static let purple = Color(hex: 0x8F48CF)
+    static let brown = Color(hex: 0x8A5A3A)
+}
+
+extension Color {
+    fileprivate init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// The surface of whatever is chosen or can be typed into, and of every card.
+nonisolated struct Raised: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color { environment.colorScheme == .dark ? Color(white: 0.185) : .white }
+}
+
+/// The window itself.
+nonisolated struct Ground: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color { environment.colorScheme == .dark ? Color(white: 0.11) : Color(white: 0.953) }
+}
+
+/// Red text for actions that cannot be undone.
+nonisolated struct Careful: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorScheme == .dark ? Color(red: 1, green: 0.50, blue: 0.54) : Color(red: 0.769, green: 0.157, blue: 0.227)
+    }
 }
 
 extension Space.Tint {
     var color: Color {
         switch self {
-        case .ember: Color(red: 0.93, green: 0.36, blue: 0.20)
-        case .amber: Color(red: 0.90, green: 0.60, blue: 0.14)
-        case .moss: Color(red: 0.36, green: 0.60, blue: 0.35)
-        case .lagoon: Color(red: 0.08, green: 0.61, blue: 0.62)
-        case .cobalt: Color(red: 0.17, green: 0.42, blue: 0.90)
-        case .iris: Color(red: 0.47, green: 0.36, blue: 0.86)
-        case .rose: Color(red: 0.87, green: 0.28, blue: 0.51)
-        case .smoke: Color(red: 0.45, green: 0.50, blue: 0.56)
+        case .ember: Palette.ember
+        case .amber: Palette.amber
+        case .moss: Palette.green
+        case .lagoon: Palette.teal
+        case .cobalt: Palette.blue
+        case .iris: Palette.indigo
+        case .rose: Palette.rose
+        case .smoke: Palette.gray
         }
     }
     var name: String { rawValue.capitalized }
@@ -47,34 +104,6 @@ extension Space.Tint {
 
 extension UTType {
     static let pontilTab = UTType(exportedAs: "app.pontil.tab")
-}
-
-/// A borderless icon button that lights up under the pointer.
-struct QuietButtonStyle: ButtonStyle {
-    var size: CGFloat = 28
-    var isActive = false
-
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, size: size, isActive: isActive) }
-
-    private struct Face: View {
-        let configuration: Configuration
-        let size: CGFloat
-        let isActive: Bool
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var isHovered = false
-
-        var body: some View {
-            configuration.label
-                .labelStyle(.iconOnly)
-                .font(.system(size: size * 0.5, weight: .medium))
-                .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(isEnabled ? 0.78 : 0.25)))
-                .frame(width: size, height: size)
-                .background(.primary.opacity(isEnabled && configuration.isPressed ? 0.14 : isEnabled && isHovered ? 0.08 : 0), in: .rect(cornerRadius: size * 0.3))
-                .contentShape(.rect)
-                .onHover { isHovered = $0 }
-                .animation(.easeOut(duration: 0.1), value: isHovered)
-        }
-    }
 }
 
 /// A website's icon, or its first letter while there is none.
@@ -86,10 +115,10 @@ struct SiteIcon: View {
     var body: some View {
         if let image {
             Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                .frame(width: size, height: size).clipShape(.rect(cornerRadius: size * 0.2))
+                .frame(width: size, height: size).clipShape(.rect(cornerRadius: size * 0.25))
         } else {
             let letter = title.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() }
-            RoundedRectangle(cornerRadius: size * 0.26).fill(.primary.opacity(0.1))
+            RoundedRectangle(cornerRadius: size * 0.25).fill(.primary.opacity(0.1))
                 .overlay {
                     if let letter {
                         Text(letter).font(.system(size: size * 0.6, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
@@ -124,18 +153,16 @@ struct AddressIcon: View {
     }
 }
 
-/// The desktop's light seen through the window, warmed by the Space's color.
+/// The window's background: calm gray with a little of the desktop's light, and the Space's color for those who want it.
 struct Backdrop: View {
     let tint: Color
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let strength = Browser.shared.settings.tintStrength * 2
+        let settings = Browser.shared.settings
         ZStack {
             WindowMaterial()
-            LinearGradient(
-                colors: [tint.opacity((scheme == .dark ? 0.30 : 0.24) * strength), tint.opacity((scheme == .dark ? 0.10 : 0.07) * strength)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
+            Rectangle().fill(Ground()).opacity(settings.glass == .clear ? 0.45 : 0.88)
+            tint.opacity(0.28 * settings.tintStrength)
         }
         .ignoresSafeArea()
     }

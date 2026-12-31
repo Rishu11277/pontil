@@ -21,24 +21,17 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                let sections = Picker("Section", selection: Binding(get: { section }, set: { window.library = $0 })) {
-                    ForEach(LibrarySection.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
+            HStack(spacing: 16) {
+                let chosen = Binding(get: { section }, set: { window.library = $0 })
                 ViewThatFits(in: .horizontal) {
-                    sections.pickerStyle(.segmented).fixedSize()
-                    sections.pickerStyle(.menu).fixedSize()
+                    Segments("Section", chosen, LibrarySection.allCases) { $0.title }.fixedSize()
+                    Choice("Section", chosen, LibrarySection.allCases) { $0.title }
                 }
                 Spacer(minLength: 0)
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search \(section.title.lowercased())", text: $query).textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 12).frame(minWidth: 110, maxWidth: 210).frame(height: 32).background(.primary.opacity(0.06), in: .capsule)
+                SearchField(prompt: "Search \(section.title.lowercased())", text: $query).frame(minWidth: 120, maxWidth: 224)
                 Button("Close", systemImage: "xmark") { withAnimation(Theme.quick) { window.library = nil } }.buttonStyle(QuietButtonStyle())
             }
-            .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
+            .padding(.horizontal, 16).padding(.vertical, 16)
             Group {
                 switch section {
                 case .history: HistoryList(window: window, query: query)
@@ -53,6 +46,12 @@ struct LibraryView: View {
     }
 }
 
+private struct GroupTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(Theme.label).foregroundStyle(.secondary).padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8) }
+}
+
 private struct PageRow: View {
     let icon: URL
     let title: String
@@ -63,14 +62,14 @@ private struct PageRow: View {
 
     var body: some View {
         Button { open(NSEvent.modifierFlags.contains(.command) ? .background : .newTab) } label: {
-            HStack(spacing: 12) {
-                AddressIcon(url: icon, size: 18)
-                Text(title).lineLimit(1)
+            HStack(spacing: Theme.inset) {
+                AddressIcon(url: icon)
+                Text(title).fontWeight(.medium).lineLimit(1)
                 Text(detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                Text(trailing).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(trailing).foregroundStyle(.secondary).monospacedDigit()
             }
-            .padding(.horizontal, 12).frame(height: 36).contentShape(.rect)
+            .padding(.horizontal, Theme.inset).frame(height: Theme.rowHeight)
         }
         .buttonStyle(RowButtonStyle())
         .contextMenu {
@@ -110,8 +109,7 @@ private struct HistoryList: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                         ForEach(days, id: \.day) { group in
-                            Text(Self.name(of: group.day))
-                                .font(.headline).padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 6)
+                            GroupTitle(Self.name(of: group.day))
                             ForEach(group.entries) { entry in
                                 PageRow(
                                     icon: entry.url, title: entry.title.isEmpty ? entry.url.displayHost : entry.title, detail: entry.url.displayHost,
@@ -124,7 +122,7 @@ private struct HistoryList: View {
                         }
                         if !reachedEnd, query.isEmpty, entries != nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding().task { await loadMore() } }
                     }
-                    .padding(.horizontal, 14).padding(.bottom, 24)
+                    .padding(.horizontal, Theme.margin).padding(.bottom, 24)
                 }
             }
         }
@@ -172,13 +170,13 @@ private struct BookmarkList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(folders, id: \.name) { folder in
-                        Text(folder.name ?? "Bookmarks").font(.headline).padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 6)
+                        GroupTitle(folder.name ?? "Bookmarks")
                         ForEach(folder.items) { bookmark in
                             PageRow(icon: bookmark.url, title: bookmark.title, detail: bookmark.url.displayHost) { window.open(bookmark.url, in: $0) } delete: { browser.remove(bookmark) }
                         }
                     }
                 }
-                .padding(.horizontal, 14).padding(.bottom, 24)
+                .padding(.horizontal, Theme.margin).padding(.bottom, 24)
             }
         }
     }
@@ -193,18 +191,18 @@ private struct MacList: View {
         if browser.otherMacs.isEmpty {
             ContentUnavailableView(
                 "No other Macs", systemImage: "laptopcomputer.and.arrow.down",
-                description: Text(browser.sync.account == nil ? "Sign in under Settings › Account to see tabs from your other Macs." : "Open Pontil on another Mac and sign in with the same account."))
+                description: Text(browser.sync.account == nil ? "Sign in under Settings › Account and Sync to see tabs from your other Macs." : "Open Pontil on another Mac and sign in with the same account."))
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(browser.otherMacs) { mac in
-                        Label(mac.name, systemImage: "laptopcomputer").font(.headline).padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 6)
+                        GroupTitle(mac.name)
                         ForEach(mac.tabs.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.url.absoluteString.localizedCaseInsensitiveContains(query) }, id: \.self) { item in
                             PageRow(icon: item.url, title: item.title, detail: item.url.displayHost, open: { window.open(item.url, in: $0) }, delete: nil)
                         }
                     }
                 }
-                .padding(.horizontal, 14).padding(.bottom, 24)
+                .padding(.horizontal, Theme.margin).padding(.bottom, 24)
             }
         }
     }
@@ -220,12 +218,12 @@ private struct DownloadList: View {
             ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Files you download in this session appear here."))
         } else {
             ScrollView {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 4) {
                     ForEach(items) { item in DownloadRow(item: item) }
-                    Button("Clear Finished") { withAnimation(Theme.quick) { browser.downloads.clearFinished() } }.buttonStyle(.glass).padding(.top, 14)
+                    Button("Clear Finished") { withAnimation(Theme.quick) { browser.downloads.clearFinished() } }.buttonStyle(.standard).padding(.top, 16)
                         .disabled(items.allSatisfy(\.isActive))
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.horizontal, Theme.margin).padding(.bottom, 24)
             }
         }
     }
@@ -236,12 +234,12 @@ private struct DownloadRow: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: (item.name as NSString).pathExtension) ?? .data)).resizable().frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).lineLimit(1).truncationMode(.middle)
+        HStack(spacing: Theme.inset) {
+            Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: (item.name as NSString).pathExtension) ?? .data)).resizable().frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 if item.isActive { ProgressView(value: item.fraction).progressViewStyle(.linear).frame(maxWidth: 320) }
-                Text(item.status).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(item.status).font(Theme.small).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
             switch item.state {
@@ -252,7 +250,7 @@ private struct DownloadRow: View {
             }
         }
         .buttonStyle(QuietButtonStyle())
-        .padding(.horizontal, 12).frame(height: 58).contentShape(.rect)
+        .padding(.horizontal, Theme.inset).frame(height: 56).contentShape(.rect)
         .onTapGesture(count: 2) { if item.state == .finished { browser.downloads.open(item) } }
         .contextMenu {
             if item.state == .finished {

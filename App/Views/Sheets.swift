@@ -19,46 +19,40 @@ struct SpaceEditor: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white).frame(width: 52, height: 52).background(tint.color.gradient, in: .circle)
-                TextField("Name", text: $name, prompt: Text("Name this Space")).textFieldStyle(.plain).font(.title2.weight(.semibold)).onSubmit(save)
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 16) {
+                ColorTile(symbol: symbol, color: tint.color, size: 48)
+                TextField("Name", text: $name, prompt: Text("Name this Space")).textFieldStyle(.plain).font(Theme.title).onSubmit(save)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 16) {
                 ForEach(Space.Tint.allCases, id: \.self) { option in
                     Button { tint = option } label: {
-                        Circle().fill(option.color.gradient).frame(width: 28, height: 28)
-                            .overlay { Circle().strokeBorder(.background, lineWidth: 3).padding(2).opacity(tint == option ? 1 : 0) }
+                        Circle().fill(option.color).frame(width: 24, height: 24)
+                            .background { Circle().strokeBorder(option.color, lineWidth: 2).padding(-4).opacity(tint == option ? 1 : 0) }
                     }
                     .buttonStyle(.plain).accessibilityLabel(option.name).accessibilityAddTraits(tint == option ? .isSelected : [])
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 8), count: 8), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 8), count: 8), spacing: 8) {
                 ForEach(Self.symbols, id: \.self) { option in
                     Button { symbol = option } label: {
-                        Image(systemName: option).font(.system(size: 14, weight: .medium)).frame(width: 36, height: 36)
+                        Image(systemName: option).font(Theme.symbol).frame(width: 32, height: 32)
                             .foregroundStyle(symbol == option ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                            .background(symbol == option ? AnyShapeStyle(tint.color) : AnyShapeStyle(.primary.opacity(0.06)), in: .rect(cornerRadius: 11))
+                            .background(symbol == option ? AnyShapeStyle(tint.color) : AnyShapeStyle(.primary.opacity(Theme.rest)), in: .rect(cornerRadius: Theme.controlRadius))
                     }
                     .buttonStyle(.plain).accessibilityLabel(option)
                 }
             }
             if space == nil {
-                Toggle(isOn: $isIsolated) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Separate logins")
-                        Text("Stay signed in to different accounts than in your other Spaces. This can't be changed later.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .toggleStyle(.switch)
+                SwitchRow("Separate logins", "Use different accounts here than in your other Spaces. This can't be changed later.", isOn: $isIsolated)
             }
-            HStack {
+            HStack(spacing: Theme.margin) {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(space == nil ? "Create Space" : "Save", action: save).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
+                Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(.standard).keyboardShortcut(.cancelAction)
+                Button(space == nil ? "Create Space" : "Save", action: save).buttonStyle(.main).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
             }
         }
-        .padding(24).frame(width: 396).tint(tint.color)
+        .padding(24).frame(width: 360).tint(tint.color)
         .onAppear {
             guard let space else { return }
             (name, symbol, tint) = (space.name, space.symbol, space.tint)
@@ -110,55 +104,30 @@ struct WelcomeView: View {
 
     var body: some View {
         @Bindable var browser = browser
-        VStack(spacing: 22) {
-            Orb(tint: window.tint).frame(width: 84, height: 84).padding(.top, 10)
-            VStack(spacing: 6) {
-                Text("Welcome to Pontil").font(.system(size: 28, weight: .bold))
-                Text("Fast, quiet and yours to shape.").font(.title3).foregroundStyle(.secondary)
+        VStack(spacing: 24) {
+            Orb(tint: window.tint).frame(width: 96, height: 96).padding(.top, 8)
+            VStack(spacing: 8) {
+                Text("Welcome to Pontil").font(Theme.title)
+                Text("Fast, quiet and yours to shape.").foregroundStyle(.secondary)
             }
-            VStack(spacing: 0) {
-                row("Search with") {
-                    Picker("Search engine", selection: $browser.settings.searchEngine) { ForEach(SearchEngine.allCases.filter { $0 != .custom }) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
+            Groups {
+                Section {
+                    SettingRow("Search with") { Choice("Search with", $browser.settings.searchEngine, SearchEngine.allCases.filter { $0 != .custom }) { $0.name } }
+                    SettingRow("Bring bookmarks and history from") { Choice("Bring bookmarks and history from", $chosen, [BrowserProfile?.none] + profiles.map(Optional.some)) { $0?.name ?? "Nowhere" } }
+                    SettingRow("Tabs") { Segments("Tabs", $browser.settings.layout, [.sidebar: "Sidebar", .top: "On Top"]) }
+                    SwitchRow("Make Pontil my default browser", isOn: $makesDefault)
                 }
-                Divider().padding(.leading, 16)
-                row("Bring bookmarks and history from") {
-                    Picker("Browser", selection: $chosen) {
-                        Text("Nowhere").tag(BrowserProfile?.none)
-                        ForEach(profiles) { Text($0.name).tag(Optional($0)) }
-                    }
-                    .labelsHidden().fixedSize()
-                }
-                Divider().padding(.leading, 16)
-                row("Tabs") {
-                    Picker("Tabs", selection: $browser.settings.layout) {
-                        Text("Sidebar").tag(SharedSettings.Layout.sidebar)
-                        Text("On Top").tag(SharedSettings.Layout.top)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                Divider().padding(.leading, 16)
-                row("Make Pontil my default browser") { Toggle("Default browser", isOn: $makesDefault).labelsHidden().toggleStyle(.switch) }
             }
-            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
             Button(action: start) {
-                Group { if isWorking { ProgressView().controlSize(.small) } else { Text("Start Browsing").fontWeight(.semibold) } }.frame(maxWidth: .infinity).frame(height: 26)
+                Group { if isWorking { ProgressView().controlSize(.small) } else { Text("Start Browsing") } }
             }
-            .buttonStyle(.glassProminent).controlSize(.large).keyboardShortcut(.defaultAction).disabled(isWorking)
-            Text("Have an account? Sign in under Settings › Account and Sync.").font(.callout).foregroundStyle(.secondary)
+            .buttonStyle(.wideMain).keyboardShortcut(.defaultAction).disabled(isWorking)
+            Text("Have an account? Sign in under Settings › Account and Sync.").font(Theme.small).foregroundStyle(.secondary)
         }
-        .padding(28).frame(width: 470)
+        .padding(24).frame(width: 456)
         .task {
             profiles = await ImportSettings.find().filter { $0.family != .safari }
         }
-    }
-
-    private func row(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            control()
-        }
-        .padding(.horizontal, 16).frame(height: 48)
     }
 
     private func start() {

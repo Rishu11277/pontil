@@ -7,44 +7,34 @@ struct TopBar: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack(spacing: 2) {
-                    Spacer().frame(width: window.isFullScreen ? 4 : 68)
-                    Button("Back", systemImage: "chevron.left") { window.currentTab?.goBack() }.disabled(window.currentTab?.canGoBack != true).help(Command.back.hint("Back"))
-                    Button("Forward", systemImage: "chevron.right") { window.currentTab?.goForward() }.disabled(window.currentTab?.canGoForward != true).help(Command.forward.hint("Forward"))
-                }
-                .padding(.horizontal, 8).frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
-
-                AddressPill(window: window).frame(minWidth: 150, idealWidth: 230, maxWidth: 230).padding(.horizontal, 5)
-                    .frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
-
-                ScrollViewReader { scroller in
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 4) {
-                            ForEach(browser.pins(in: window.spaceID)) { pin in TopPin(window: window, pin: pin) }
-                            ForEach(window.spaceTabs) { tab in TopTab(window: window, tab: tab) }
-                            Button("New Tab", systemImage: "plus") { window.newTab() }.help(Command.newTab.hint("New tab"))
-                        }
-                        .padding(.horizontal, 6)
+        HStack(spacing: Theme.margin) {
+            HStack(spacing: 0) {
+                Spacer().frame(width: window.isFullScreen ? 0 : 74)
+                NavigationButtons(window: window)
+            }
+            AddressField(window: window).frame(minWidth: 150, idealWidth: 240, maxWidth: 240)
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
+                        ForEach(browser.pins(in: window.spaceID)) { pin in TopPin(window: window, pin: pin) }
+                        ForEach(window.spaceTabs) { tab in TopTab(window: window, tab: tab) }
+                        Button("New Tab", systemImage: "plus") { window.newTab() }.help(Command.newTab.hint("New tab"))
                     }
-                    .scrollIndicators(.never)
-                    .onAppear { if let id = window.currentTab?.id { scroller.scrollTo(id) } }
-                    .onChange(of: window.currentTab?.id) { _, id in if let id { withAnimation(Theme.quick) { scroller.scrollTo(id) } } }
                 }
-                .frame(maxWidth: .infinity).frame(height: Theme.topBarHeight).clipShape(.capsule).glassEffect(Theme.glass, in: .capsule)
-
-                HStack(spacing: 2) {
-                    if !window.isPrivate, browser.spaces.count > 1 { SpaceMenu(window: window) }
-                    DownloadsButton(window: window)
-                    ToolButtons(window: window)
-                }
-                .padding(.horizontal, 8).frame(height: Theme.topBarHeight).glassEffect(Theme.glass, in: .capsule)
+                .scrollIndicators(.never)
+                .onAppear { if let id = window.currentTab?.id { scroller.scrollTo(id) } }
+                .onChange(of: window.currentTab?.id) { _, id in if let id { withAnimation(Theme.quick) { scroller.scrollTo(id) } } }
+            }
+            .frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: Theme.controlRadius))
+            HStack(spacing: 0) {
+                if !window.isPrivate, browser.spaces.count > 1 { SpaceMenu(window: window) }
+                DownloadsButton(window: window)
+                ToolButtons(window: window)
             }
         }
         .buttonStyle(QuietButtonStyle())
         .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
-        .frame(height: Theme.topBarHeight)
+        .frame(height: Theme.control)
         .accessibilityElement(children: .contain).accessibilityLabel("Toolbar")
     }
 }
@@ -60,9 +50,9 @@ private struct SpaceMenu: View {
             Divider()
             Button("New Space…", systemImage: "plus") { window.editingSpace = .init(space: nil) }
         } label: {
-            Image(systemName: window.space?.symbol ?? "circle").foregroundStyle(.tint).frame(width: 28, height: 28).contentShape(.rect)
+            Image(systemName: window.space?.symbol ?? "circle")
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Spaces")
+        .menuStyle(.button).buttonStyle(QuietButtonStyle(isActive: true)).menuIndicator(.hidden).fixedSize().accessibilityLabel("Spaces")
     }
 }
 
@@ -75,10 +65,9 @@ private struct TopPin: View {
             Group {
                 if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title) } else { AddressIcon(url: pin.url, title: pin.title) }
             }
-            .frame(width: 32, height: 32)
-            .background(.primary.opacity(tab != nil && tab === window.currentTab ? 0.13 : 0), in: .capsule).contentShape(.capsule)
+            .frame(width: Theme.control, height: Theme.control)
         }
-        .buttonStyle(.plain).help(pin.title).accessibilityLabel(pin.title)
+        .buttonStyle(RowButtonStyle(isChosen: tab != nil && tab === window.currentTab)).help(pin.title).accessibilityLabel(pin.title)
         .contextMenu { Button("Unpin") { Browser.shared.unpin(pin.id) } }
     }
 }
@@ -90,18 +79,18 @@ private struct TopTab: View {
 
     var body: some View {
         let isCurrent = tab === window.currentTab, isVisible = window.visibleTabs.contains { $0 === tab }
-        HStack(spacing: 7) {
+        HStack(spacing: Theme.inset) {
             SiteIcon(image: tab.icon, title: tab.host).opacity(tab.isAsleep ? 0.55 : 1)
-            if tab.isPlaying || tab.isMuted { Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.caption).foregroundStyle(.secondary) }
-            Text(tab.displayTitle).lineLimit(1).foregroundStyle(tab.isAsleep ? .secondary : .primary)
+            if tab.isPlaying || tab.isMuted { Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(Theme.symbol).foregroundStyle(.secondary) }
+            Text(tab.displayTitle).fontWeight(isCurrent ? .medium : .regular).lineLimit(1).foregroundStyle(tab.isAsleep ? .secondary : .primary)
             Spacer(minLength: 0)
             if isHovered || Browser.shared.settings.alwaysShowsCloseButtons {
-                Button("Close Tab", systemImage: "xmark") { withAnimation(Theme.quick) { window.close(tab) } }.buttonStyle(QuietButtonStyle(size: 18))
+                Button("Close Tab", systemImage: "xmark") { withAnimation(Theme.quick) { window.close(tab) } }.buttonStyle(QuietButtonStyle(size: 24))
             }
         }
-        .font(.callout).padding(.leading, 10).padding(.trailing, 7).frame(minWidth: 90, idealWidth: 170, maxWidth: 190).frame(height: 32)
-        .background(.primary.opacity(isCurrent ? 0.13 : isVisible ? 0.09 : isHovered ? 0.06 : 0), in: .capsule)
-        .contentShape(.capsule).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onHover { isHovered = $0 }
+        .padding(.leading, Theme.inset).padding(.trailing, 6).frame(minWidth: 90, idealWidth: 176, maxWidth: 200).frame(height: Theme.control)
+        .rowBackground(isChosen: isCurrent, isHovered: isHovered, rest: isVisible ? Theme.rest : 0)
+        .contentShape(.rect).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onHover { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }
         .help(tab.displayTitle).accessibilityElement(children: .combine).accessibilityLabel(tab.displayTitle)
@@ -127,7 +116,7 @@ struct ToolButtons: View {
         }
         var symbol: String {
             switch self {
-            case .library: "books.vertical"
+            case .library: "clock"
             case .assistant: "sparkles"
             case .settings: "gearshape"
             }

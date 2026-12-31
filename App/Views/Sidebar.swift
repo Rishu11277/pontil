@@ -4,39 +4,49 @@ import UniformTypeIdentifiers
 
 struct Sidebar: View {
     @Bindable var window: WindowModel
-    @Environment(Browser.self) private var browser
+    @State private var isHovered = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 2) {
-                Spacer().frame(width: 66)
+        VStack(spacing: Theme.margin) {
+            HStack(spacing: 0) {
                 Spacer()
                 Button("Hide Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help(Command.toggleSidebar.hint("Hide the sidebar"))
-                Button("Back", systemImage: "chevron.left") { window.currentTab?.goBack() }
-                    .disabled(window.currentTab?.canGoBack != true).help(Command.back.hint("Back"))
-                Button("Forward", systemImage: "chevron.right") { window.currentTab?.goForward() }
-                    .disabled(window.currentTab?.canGoForward != true).help(Command.forward.hint("Forward"))
+                    .opacity(isHovered ? 1 : 0).animation(Theme.quick, value: isHovered)
+                NavigationButtons(window: window)
             }
-            .buttonStyle(QuietButtonStyle())
-            .frame(height: 28)
+            .buttonStyle(QuietButtonStyle()).padding(.trailing, 4).frame(height: Theme.control)
 
-            AddressPill(window: window)
+            AddressField(window: window)
             if !window.isPrivate { PinGrid(window: window) }
-            SpaceTitle(window: window)
-            TabList(window: window)
+            VStack(spacing: 4) {
+                SpaceTitle(window: window, isHovered: isHovered)
+                TabList(window: window)
+            }
             if let update = UpdateChecker.shared.available, !window.isPrivate {
-                Button { UpdateChecker.shared.showDownload() } label: {
-                    Label("Pontil \(update.version) is ready", systemImage: "sparkles").font(.callout.weight(.medium)).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
+                Button("Get Pontil \(update.version)") { UpdateChecker.shared.showDownload() }.buttonStyle(.wideMain)
             }
             SidebarFooter(window: window)
         }
-        .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
         .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
-        .glassEffect(Theme.glass.tint(window.tint.opacity(0.14 * browser.settings.tintStrength)), in: .rect(cornerRadius: Theme.panelRadius))
         .overlay(alignment: .trailing) { ResizeHandle(width: $window.sidebarWidth) }
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Sidebar")
+    }
+}
+
+/// Back, forward and reload.
+struct NavigationButtons: View {
+    let window: WindowModel
+
+    var body: some View {
+        let tab = window.currentTab
+        Button("Back", systemImage: "chevron.left") { tab?.goBack() }.disabled(tab?.canGoBack != true).help(Command.back.hint("Back"))
+        Button("Forward", systemImage: "chevron.right") { tab?.goForward() }.disabled(tab?.canGoForward != true).help(Command.forward.hint("Forward"))
+        if let tab, tab.isLoading {
+            Button("Stop", systemImage: "xmark") { tab.stop() }.help(Command.stop.hint("Stop"))
+        } else {
+            Button("Reload", systemImage: "arrow.clockwise") { tab?.reload() }.disabled(tab?.url == nil).help(Command.reload.hint("Reload"))
+        }
     }
 }
 
@@ -62,55 +72,53 @@ private struct ResizeHandle: View {
     }
 }
 
-/// The current address. Click to edit it, or open the page's controls from the button beside it.
-struct AddressPill: View {
+/// The current address. Click to edit it, or point at it for the page's controls.
+struct AddressField: View {
     let window: WindowModel
     @State private var showsControls = false
+    @State private var isHovered = false
 
     var body: some View {
         let tab = window.currentTab
         HStack(spacing: 0) {
             Button { window.showCommandBar(tab == nil ? .newTab : .edit) } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: Theme.inset) {
                     if let tab, tab.url != nil {
-                        Image(systemName: symbol(for: tab)).font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tab.isExposed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        Image(systemName: symbol(for: tab)).font(Theme.symbol).frame(width: Theme.icon)
+                            .foregroundStyle(tab.isExposed ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(.secondary))
                             .help(tab.failure != nil ? "This page didn't load" : tab.isExposed ? "Not encrypted" : tab.isLocal ? "On this Mac or your network" : "Encrypted connection")
                         Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
                             .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
                     } else {
-                        Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
                         Text("Search or address").foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 12).frame(maxHeight: .infinity).contentShape(.rect)
+                .padding(.leading, Theme.inset).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tab?.url == nil ? "Search or enter an address" : "Address: \(tab?.host ?? "")")
 
             if let tab, tab.url != nil {
-                if tab.isReadable, tab.reader == nil {
-                    Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
+                HStack(spacing: 0) {
+                    if tab.isReadable, tab.reader == nil {
+                        Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
+                    }
+                    Button("Page Controls", systemImage: "slider.horizontal.3") { showsControls.toggle() }
+                        .help("Blocking, zoom, sharing and more")
+                        .popover(isPresented: $showsControls, arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
                 }
-                Button("Page Controls", systemImage: "slider.horizontal.3") { showsControls.toggle() }
-                    .help("Blocking, zoom, sharing and more")
-                    .popover(isPresented: $showsControls, arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
-                if tab.isLoading {
-                    Button("Stop", systemImage: "xmark") { tab.stop() }.help(Command.stop.hint("Stop"))
-                } else {
-                    Button("Reload", systemImage: "arrow.clockwise") { tab.reload() }.help(Command.reload.hint("Reload"))
-                }
+                .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 6)
+                .opacity(isHovered || showsControls ? 1 : 0).animation(Theme.quick, value: isHovered)
             }
         }
-        .buttonStyle(QuietButtonStyle(size: 24))
-        .padding(.trailing, 6)
-        .frame(height: 34)
-        .background(.primary.opacity(0.07), in: .capsule)
+        .frame(height: Theme.control).rowBackground(isChosen: true)
         .overlay(alignment: .bottom) {
-            if let tab, tab.isLoading { LoadingLine(progress: tab.progress).padding(.horizontal, 14) }
+            if let tab, tab.isLoading { LoadingLine(progress: tab.progress).padding(.horizontal, Theme.inset) }
         }
-        .clipShape(.capsule)
+        .clipShape(.rect(cornerRadius: Theme.controlRadius))
+        .onHover { isHovered = $0 }
     }
 
     private func symbol(for tab: Tab) -> String {
@@ -118,17 +126,16 @@ struct AddressPill: View {
         if url.isFileURL { return "doc" }
         if !url.isWeb { return "puzzlepiece.extension" }
         if tab.failure != nil { return "exclamationmark.circle" }
-        return tab.isExposed ? "lock.open.fill" : tab.isLocal ? "desktopcomputer" : "lock.fill"
+        return tab.isExposed ? "lock.open" : tab.isLocal ? "desktopcomputer" : "lock"
     }
 }
 
-/// Load progress as a thin line of light.
+/// Load progress as a thin line.
 struct LoadingLine: View {
     let progress: Double
     var body: some View {
         GeometryReader { proxy in
             Capsule().fill(.tint).frame(width: max(8, proxy.size.width * progress))
-                .shadow(color: .accentColor.opacity(0.7), radius: 4)
                 .animation(.smooth(duration: 0.25), value: progress)
         }
         .frame(height: 2).accessibilityLabel("Loading").accessibilityValue("\(Int(progress * 100)) percent")
@@ -143,7 +150,7 @@ private struct PinGrid: View {
     var body: some View {
         let pins = browser.pins(in: window.spaceID)
         if !pins.isEmpty {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: Theme.margin)], spacing: Theme.margin) {
                 ForEach(pins) { pin in PinTile(window: window, pin: pin) }
             }
             .onDrop(of: [.pontilTab], isTargeted: $isTargeted) { providers in
@@ -152,7 +159,7 @@ private struct PinGrid: View {
                 window.draggedTab = nil
                 return !providers.isEmpty
             }
-            .background(isTargeted ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
+            .background(isTargeted ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Theme.controlRadius))
         }
     }
 }
@@ -171,7 +178,7 @@ private struct PinTile: View {
                 if let icon = tab?.icon { SiteIcon(image: icon, title: pin.title, size: 20) } else { AddressIcon(url: pin.url, title: pin.title, size: 20) }
             }
             .frame(maxWidth: .infinity).frame(height: 40)
-            .background(.primary.opacity(isCurrent ? 0.16 : isHovered ? 0.11 : 0.06), in: .rect(cornerRadius: Theme.radius(15)))
+            .rowBackground(isChosen: isCurrent, isHovered: isHovered, rest: Theme.rest)
             .overlay(alignment: .bottom) {
                 if tab?.isAsleep == false { Circle().fill(.tint).frame(width: 4, height: 4).padding(.bottom, 3) }
             }
@@ -212,12 +219,12 @@ private struct PinTile: View {
 
 private struct SpaceTitle: View {
     let window: WindowModel
+    let isHovered: Bool
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: window.isPrivate ? "eyeglasses" : window.space?.symbol ?? "circle").foregroundStyle(.tint)
-            Text(window.isPrivate ? "Private" : window.space?.name ?? "").fontWeight(.semibold).lineLimit(1)
+        HStack(spacing: 0) {
+            Text(window.isPrivate ? "Private" : window.space?.name ?? "").font(Theme.label).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             if !window.isPrivate, let space = window.space {
                 Menu {
@@ -228,13 +235,14 @@ private struct SpaceTitle: View {
                         Button("Delete Space…", systemImage: "trash", role: .destructive) { confirmDelete(space) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 22, height: 20).contentShape(.rect)
+                    Image(systemName: "ellipsis")
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+                .menuStyle(.button).buttonStyle(QuietButtonStyle(size: 24)).menuIndicator(.hidden).fixedSize()
+                .opacity(isHovered ? 1 : 0).animation(Theme.quick, value: isHovered)
                 .accessibilityLabel("Space options")
             }
         }
-        .font(.callout).padding(.horizontal, 8).padding(.top, 2)
+        .padding(.leading, Theme.inset).padding(.trailing, 6).frame(height: 24)
     }
 
     private func confirmDelete(_ space: Space) {
@@ -254,19 +262,19 @@ private struct TabList: View {
     var body: some View {
         ScrollViewReader { scroller in
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    Button { window.newTab() } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 16)
-                            Text("New Tab")
-                            Spacer()
-                        }
-                        .foregroundStyle(.secondary).padding(.horizontal, 10).frame(height: Theme.rowHeight).contentShape(.rect)
-                    }
-                    .buttonStyle(RowButtonStyle()).help(Command.newTab.hint("New tab"))
+                LazyVStack(spacing: 4) {
                     ForEach(rows, id: \.first!.id) { row in
                         if row.count == 1 { TabRow(window: window, tab: row[0]) } else { SplitRow(window: window, tabs: row) }
                     }
+                    Button { window.newTab() } label: {
+                        HStack(spacing: Theme.inset) {
+                            Image(systemName: "plus").font(Theme.symbol).frame(width: Theme.icon)
+                            Text("New Tab")
+                            Spacer()
+                        }
+                        .foregroundStyle(.secondary).padding(.horizontal, Theme.inset).frame(height: Theme.rowHeight)
+                    }
+                    .buttonStyle(RowButtonStyle()).help(Command.newTab.hint("New tab"))
                 }
                 .padding(.bottom, 8)
                 .id(window.spaceID).transition(.opacity)
@@ -300,25 +308,25 @@ struct TabRow: View {
 
     var body: some View {
         let isCurrent = tab === window.currentTab
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.inset) {
             ZStack {
                 if tab.isLoading, tab.icon == nil { ProgressView().controlSize(.small).scaleEffect(0.7) } else { SiteIcon(image: tab.icon, title: tab.host) }
             }
             .frame(width: 16, height: 16).opacity(tab.isAsleep ? 0.55 : 1)
-            if tab.isCapturing { Image(systemName: "record.circle").foregroundStyle(.red).help("Using your camera or microphone") }
+            if tab.isCapturing { Image(systemName: "record.circle").foregroundStyle(Careful()).help("Using your camera or microphone") }
             if tab.isPlaying || tab.isMuted {
                 Button(tab.isMuted ? "Unmute" : "Mute", systemImage: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") { tab.isMuted.toggle() }
-                    .buttonStyle(QuietButtonStyle(size: 20)).help(tab.isMuted ? "Unmute" : "Mute")
+                    .buttonStyle(QuietButtonStyle(size: 24)).padding(.horizontal, -4).help(tab.isMuted ? "Unmute" : "Mute")
             }
-            Text(tab.displayTitle).lineLimit(1).truncationMode(.tail).foregroundStyle(tab.isAsleep ? .secondary : .primary)
+            Text(tab.displayTitle).fontWeight(isCurrent ? .medium : .regular).lineLimit(1).truncationMode(.tail).foregroundStyle(tab.isAsleep ? .secondary : .primary)
             Spacer(minLength: 0)
             if isHovered || isCurrent || Browser.shared.settings.alwaysShowsCloseButtons {
                 Button("Close Tab", systemImage: "xmark") { withAnimation(Theme.quick) { window.close(tab) } }
-                    .buttonStyle(QuietButtonStyle(size: 20)).help(Command.closeTab.hint("Close tab"))
+                    .buttonStyle(QuietButtonStyle(size: 24)).help(Command.closeTab.hint("Close tab"))
             }
         }
-        .padding(.leading, 10).padding(.trailing, 7).frame(height: Theme.rowHeight)
-        .background(.primary.opacity(isCurrent ? 0.13 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: Theme.rowRadius))
+        .padding(.leading, Theme.inset).padding(.trailing, 6).frame(height: Theme.rowHeight)
+        .rowBackground(isChosen: isCurrent, isHovered: isHovered)
         .contentShape(.rect)
         .onTapGesture { window.select(tab) }
         .onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }
@@ -347,8 +355,8 @@ private struct SplitRow: View {
                     Text(tab.displayTitle).lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 8).frame(height: 30)
-                .background(.primary.opacity(isCurrent ? 0.13 : 0.05), in: .rect(cornerRadius: max(Theme.rowRadius - 3, 2)))
+                .padding(.horizontal, Theme.inset).frame(height: Theme.rowHeight)
+                .rowBackground(isChosen: isCurrent, rest: Theme.rest)
                 .contentShape(.rect).onTapGesture { window.select(tab) }
                 .onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }
                 .contextMenu { TabMenu(window: window, tab: tab) }
@@ -357,7 +365,6 @@ private struct SplitRow: View {
                 .id(tab.id)
             }
         }
-        .padding(3).background(.primary.opacity(0.05), in: .rect(cornerRadius: Theme.rowRadius))
     }
 }
 
@@ -433,16 +440,21 @@ private struct SidebarFooter: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             let hidden = browser.settings.hiddenButtons
-            if !hidden.contains(ToolButtons.Item.library.rawValue) { ToolButtons(window: window).button(.library) }
-            DownloadsButton(window: window)
-            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                if !hidden.contains(ToolButtons.Item.library.rawValue) { ToolButtons(window: window).button(.library) }
+                DownloadsButton(window: window)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !window.isPrivate { SpaceDots(window: window) }
-            Spacer(minLength: 0)
-            if !hidden.contains(ToolButtons.Item.assistant.rawValue) { ToolButtons(window: window).button(.assistant) }
-            if !hidden.contains(ToolButtons.Item.settings.rawValue) { ToolButtons(window: window).button(.settings) }
+            HStack(spacing: 0) {
+                if !hidden.contains(ToolButtons.Item.assistant.rawValue) { ToolButtons(window: window).button(.assistant) }
+                if !hidden.contains(ToolButtons.Item.settings.rawValue) { ToolButtons(window: window).button(.settings) }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .padding(.horizontal, 4).frame(height: Theme.control)
     }
 }
 
@@ -473,7 +485,7 @@ struct SpaceDots: View {
         // Many Spaces scroll instead of squeezing the buttons beside them.
         if browser.spaces.count > 5 {
             ScrollViewReader { scroller in
-                ScrollView(.horizontal) { row }.scrollIndicators(.never).frame(maxWidth: 134).frame(height: 24)
+                ScrollView(.horizontal) { row }.scrollIndicators(.never).frame(maxWidth: 120).frame(height: 24)
                     .onChange(of: window.spaceID, initial: true) { _, id in withAnimation(Theme.quick) { scroller.scrollTo(id) } }
             }
         } else {
@@ -482,21 +494,18 @@ struct SpaceDots: View {
     }
 
     private var row: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(browser.spaces) { space in
                 let isCurrent = space.id == window.spaceID
                 Button { withAnimation(Theme.spring) { window.select(space: space.id) } } label: {
-                    Image(systemName: space.symbol).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isCurrent ? AnyShapeStyle(space.tint.color) : AnyShapeStyle(.secondary))
-                        .frame(width: 24, height: 24).background(.primary.opacity(isCurrent ? 0.1 : 0), in: .circle).contentShape(.circle)
+                    Circle().fill(isCurrent ? AnyShapeStyle(space.tint.color) : AnyShapeStyle(.primary.opacity(0.2))).frame(width: 8, height: 8)
+                        .background { Circle().fill(space.tint.color.opacity(isCurrent ? 0.2 : 0)).padding(-3) }
                 }
-                .buttonStyle(.plain).help(space.name).accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
+                .buttonStyle(QuietButtonStyle(size: 24)).help(space.name).accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
+                .contextMenu { Button("Edit Space…", systemImage: "pencil") { window.editingSpace = .init(space: space) } }
             }
             if browser.spaces.count == 1 {
-                Button { window.editingSpace = .init(space: nil) } label: {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(.circle)
-                }
-                .buttonStyle(.plain).help("New Space").accessibilityLabel("New Space")
+                Button("New Space", systemImage: "plus") { window.editingSpace = .init(space: nil) }.buttonStyle(QuietButtonStyle(size: 24)).help("New Space")
             }
         }
         .lineLimit(1)
