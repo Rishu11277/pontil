@@ -1,0 +1,574 @@
+import AppKit
+import Observation
+import PontilCore
+import SwiftUI
+import WebKit
+
+struct TabSnapshot: Codable, Sendable {
+    var id: UUID
+    var spaceID: UUID
+    var url: URL?
+    var title: String
+    var pinID: UUID?
+    var state: Data?
+}
+
+struct WindowSnapshot: Codable, Sendable {
+    var frame: NSRect?
+    var spaceID: UUID
+    var tabs: [TabSnapshot]
+    var selection: [UUID: UUID]
+    var splits: [[UUID]]
+    var isSidebarVisible: Bool
+    var sidebarWidth: Double
+}
+
+enum OpenTarget { case current, newTab, background, split, peek }
+
+/// One browser window: its tabs, what is selected and which panels are open.
+@Observable
+final class WindowModel: NSObject, Identifiable {
+    let id = UUID()
+    let isPrivate: Bool
+    @ObservationIgnored weak var controller: BrowserWindowController?
+    /// Private windows share one store that lives in memory and disappears with the window.
+    @ObservationIgnored lazy var privateStore = WKWebsiteDataStore.nonPersistent()
+
+    private(set) var tabs: [Tab] = []
+    private(set) var spaceID: UUID
+    private(set) var selection: [UUID: UUID] = [:]
+    /// Tabs that are shown side by side, in order from left to right.
+    private(set) var splits: [[UUID]] = []
+    @ObservationIgnored private var closed: [TabSnapshot] = []
+    @ObservationIgnored private var recency: [UUID] = []
+
+    var isSidebarVisible = true { didSet { Browser.shared.scheduleSave() } }
+    var isSidebarPeeking = false
+    var sidebarWidth: CGFloat = 248
+    var isFullScreen = false
+
+    enum CommandBarMode { case newTab, edit }
+    private(set) var commandBar: CommandBarModel?
+    var find: FindState?
+    var library: LibrarySection?
+    var isAssistantVisible = false
+    let assistant = Assistant()
+    private(set) var peek: Tab?
+    private(set) var toast: Toast?
+    var editingSpace: SpaceDraft?
+    @ObservationIgnored var draggedTab: UUID?
+    @ObservationIgnored var draggedPin: UUID?
+
+    struct FindState: Equatable {
+        var text = ""
+        var found = true
+    }
+    struct Toast: Equatable, Identifiable {
+        let id = UUID()
+        var symbol: String
+        var text: String
+    }
+    struct SpaceDraft: Identifiable {
+        let id = UUID()
+        var space: Space?
+    }
+
+    init(isPrivate: Bool, spaceID: UUID) {
+        self.isPrivate = isPrivate
+        self.spaceID = spaceID
+    }
+
+    init(snapshot: WindowSnapshot, spaces: [Space], pins: [Pin]) {
+        isPrivate = false
+        let known = Set(spaces.map(\.id)), knownPins = Set(pins.map(\.id))
+        let fallback = spaces.first?.id ?? snapshot.spaceID
+        spaceID = known.contains(snapshot.spaceID) ? snapshot.spaceID : fallback
+        super.init()
+        tabs = snapshot.tabs.map { saved in
+            var copy = saved
+            if !known.contains(copy.spaceID) { copy.spaceID = fallback }
+            if let pin = copy.pinID, !knownPins.contains(pin) { copy.pinID = nil }
+            return Tab(snapshot: copy, window: self)
+        }
+        let ids = Set(tabs.map(\.id))
+        selection = snapshot.selection.filter { known.contains($0.key) && ids.contains($0.value) }
+        splits = snapshot.splits.map { $0.filter(ids.contains) }.filter { $0.count > 1 }
+        isSidebarVisible = snapshot.isSidebarVisible
+        sidebarWidth = min(max(snapshot.sidebarWidth, 200), 380)
+        currentTab?.activate()
+    }
+
+    func snapshot() -> WindowSnapshot {
+        WindowSnapshot(
+            frame: controller?.window?.frame, spaceID: spaceID,
+            tabs: tabs.filter { $0.url != nil }.map(\.snapshot), selection: selection, splits: splits,
+            isSidebarVisible: isSidebarVisible, sidebarWidth: sidebarWidth)
+    }
+
+    // MARK: Reading
+
+    var allTabs: [Tab] { tabs + (peek.map { [$0] } ?? []) }
+    func contains(_ tab: Tab) -> Bool { tabs.contains { $0 === tab } || peek === tab }
+    func tab(_ id: UUID) -> Tab? { tabs.first { $0.id == id } }
+
+    var space: Space? { Browser.shared.space(spaceID) }
+    /// Tabs in this Space that are not pinned.
+    var spaceTabs: [Tab] { tabs.filter { $0.spaceID == spaceID && $0.pinID == nil } }
+    var currentTab: Tab? { selection[spaceID].flatMap(tab) }
+    var visibleTabs: [Tab] {
+        guard let current = currentTab else { return [] }
+        guard let group = splits.first(where: { $0.contains(current.id) }) else { return [current] }
+        return group.compactMap(tab)
+    }
+    var isSidebarShown: Bool { Browser.shared.settings.layout == .sidebar && (isSidebarVisible || isSidebarPeeking) }
+    var tint: Color { isPrivate ? Theme.privateTint : (space?.tint.color ?? Theme.privateTint) }
+
+    /// Tabs in the order the sidebar shows them, for keyboard stepping.
+    private var orderedTabs: [Tab] {
+        let pinned = Browser.shared.pins(in: spaceID).compactMap { pin in tabs.first { $0.pinID == pin.id } }
+        return pinned + spaceTabs
+    }
+
+    // MARK: Opening
+
+    @discardableResult
+    func open(_ url: URL, in target: OpenTarget, after opener: Tab? = nil) -> Tab {
+        if target == .current, let current = currentTab {
+            current.load(url)
+            return current
+        }
+        let tab = Tab(url: url, spaceID: opener?.spaceID ?? spaceID, window: self)
+        if target == .peek {
+            show(peek: tab)
+        } else {
+            insert(tab, after: opener, target: target)
+        }
+        return tab
+    }
+
+    func insert(_ tab: Tab, after opener: Tab? = nil, target: OpenTarget = .newTab) {
+        if let opener, let index = tabs.firstIndex(where: { $0 === opener }), opener.pinID == nil {
+            // Links opened from one page line up after it in the order they were opened.
+            var position = index + 1
+            while position < tabs.count, tabs[position].openerID == opener.id { position += 1 }
+            tabs.insert(tab, at: position)
+            tab.openerID = opener.id
+        } else if opener != nil {
+            tabs.insert(tab, at: 0)
+        } else if Browser.shared.settings.newTabPosition == .afterCurrent, let current = currentTab, current.pinID == nil,
+            let index = tabs.firstIndex(where: { $0 === current })
+        {
+            tabs.insert(tab, at: index + 1)
+        } else {
+            tabs.append(tab)
+        }
+        Browser.shared.extensions.didOpen(tab: tab)
+        switch target {
+        case .background: tab.wake()
+        case .split:
+            if let current = currentTab { join(tab, with: current) }
+            select(tab)
+        default: select(tab)
+        }
+        Browser.shared.scheduleSave()
+    }
+
+    func open(_ pin: Pin) {
+        if let tab = tabs.first(where: { $0.pinID == pin.id }) {
+            // Choosing a pin that is already in front brings it back to its own page.
+            if currentTab === tab, tab.url != pin.url { tab.load(pin.url) }
+            select(tab)
+            return
+        }
+        let tab = Tab(url: pin.url, spaceID: pin.spaceID, window: self)
+        tab.pinID = pin.id
+        tab.title = pin.title
+        insert(tab)
+    }
+
+    // MARK: Selecting
+
+    func select(_ tab: Tab) {
+        let previous = currentTab
+        if tab.spaceID != spaceID { spaceID = tab.spaceID }
+        library = nil
+        if previous !== tab {
+            find = nil
+            previous?.lastActive = .now
+            previous?.offeredLogin = nil
+        }
+        selection[tab.spaceID] = tab.id
+        recency.removeAll { $0 == tab.id }
+        recency.append(tab.id)
+        for visible in visibleTabs { visible.activate() }
+        if previous !== tab { Browser.shared.extensions.didActivate(tab: tab, previous: previous) }
+        Browser.shared.scheduleSave()
+    }
+
+    /// Opens whatever the person chose for new tabs.
+    func newTab() {
+        if Browser.shared.settings.newTab == .startPage {
+            withAnimation(Theme.quick) {
+                library = nil
+                selection[spaceID] = nil
+            }
+            controller?.showWindow(nil)
+        } else {
+            showCommandBar(.newTab)
+        }
+    }
+
+    func sleepOthers() {
+        let visible = Set(visibleTabs.map(\.id))
+        for tab in tabs where !visible.contains(tab.id) && tab.canSleep { tab.sleep() }
+        show(Toast(symbol: "moon.fill", text: "Other tabs are asleep"))
+    }
+
+    func selectNeighbor(_ offset: Int) {
+        if Browser.shared.settings.switchesTabsByRecency, offset > 0 {
+            // The tab before the current one in time, so pressing again flips back.
+            let recent = recency.reversed().compactMap(tab).filter { $0.spaceID == spaceID && $0 !== currentTab }
+            if let tab = recent.first { return select(tab) }
+        }
+        let row = orderedTabs
+        guard !row.isEmpty else { return }
+        let index = currentTab.flatMap { current in row.firstIndex { $0 === current } } ?? 0
+        select(row[(index + offset + row.count) % row.count])
+    }
+
+    func selectTab(at index: Int?) {
+        let row = orderedTabs
+        guard let tab = index.map({ row.indices.contains($0) ? row[$0] : nil }) ?? row.last else { return }
+        select(tab)
+    }
+
+    func select(space id: UUID) {
+        guard id != spaceID, Browser.shared.space(id) != nil, !isPrivate else { return }
+        currentTab?.lastActive = .now
+        find = nil
+        library = nil
+        spaceID = id
+        for tab in visibleTabs { tab.activate() }
+        Browser.shared.scheduleSave()
+    }
+
+    func selectSpace(at index: Int) {
+        let spaces = Browser.shared.spaces
+        if spaces.indices.contains(index) { withAnimation(Theme.spring) { select(space: spaces[index].id) } }
+    }
+
+    func stepSpace(_ offset: Int) {
+        let spaces = Browser.shared.spaces
+        guard let index = spaces.firstIndex(where: { $0.id == spaceID }), spaces.indices.contains(index + offset) else { return }
+        withAnimation(Theme.spring) { select(space: spaces[index + offset].id) }
+    }
+
+    // MARK: Closing
+
+    func closeCurrent() {
+        if peek != nil {
+            closePeek()
+        } else if library != nil {
+            library = nil
+        } else if let current = currentTab {
+            close(current)
+        } else {
+            controller?.window?.performClose(nil)
+        }
+    }
+
+    func close(_ tab: Tab) {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        let wasCurrent = currentTab === tab
+        let row = orderedTabs
+        let position = row.firstIndex { $0 === tab } ?? 0
+        let partner = splits.first { $0.contains(tab.id) }?.first { $0 != tab.id }
+        if tab.url != nil, !isPrivate {
+            closed.append(tab.snapshot)
+            if closed.count > 50 { closed.removeFirst() }
+        }
+        remove(from: tab)
+        tabs.remove(at: index)
+        recency.removeAll { $0 == tab.id }
+        Browser.shared.extensions.didClose(tab: tab, windowIsClosing: false)
+        tab.tearDown()
+
+        if selection[tab.spaceID] == tab.id {
+            selection[tab.spaceID] = nil
+            let remaining = row.filter { $0 !== tab }
+            // Prefer the split partner, then the page that opened this one, then the nearest tab.
+            let next = partner.flatMap(self.tab) ?? tab.openerID.flatMap(self.tab)
+                ?? (remaining.isEmpty ? nil : remaining[min(position, remaining.count - 1)])
+            if wasCurrent, let next { select(next) } else if let next { selection[tab.spaceID] = next.id }
+            if tabs.isEmpty, Browser.shared.settings.closesWindowWithLastTab { controller?.window?.performClose(nil) }
+        }
+        Browser.shared.scheduleSave()
+    }
+
+    func closeOthers() {
+        let keep = Set(visibleTabs.map(\.id))
+        for tab in spaceTabs where !keep.contains(tab.id) { close(tab) }
+    }
+
+    var canReopenTab: Bool { !closed.isEmpty }
+
+    func reopenTab() {
+        guard var snapshot = closed.popLast() else { return }
+        if Browser.shared.space(snapshot.spaceID) == nil { snapshot.spaceID = spaceID }
+        if let pin = snapshot.pinID, tabs.contains(where: { $0.pinID == pin }) || !Browser.shared.pins.contains(where: { $0.id == pin }) {
+            snapshot.pinID = nil
+        }
+        snapshot.id = UUID()
+        insert(Tab(snapshot: snapshot, window: self))
+    }
+
+    func duplicateCurrent() {
+        guard let current = currentTab else { return }
+        var snapshot = current.snapshot
+        snapshot.id = UUID()
+        snapshot.pinID = nil
+        insert(Tab(snapshot: snapshot, window: self), after: current)
+    }
+
+    /// The window is going away. Lets go of every page.
+    func close() {
+        for tab in allTabs {
+            Browser.shared.extensions.didClose(tab: tab, windowIsClosing: true)
+            tab.tearDown()
+        }
+        tabs = []
+        peek = nil
+        toastTask?.cancel()
+    }
+
+    // MARK: Arranging
+
+    func move(_ id: UUID, before target: UUID) {
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
+            let goal = tabs.firstIndex(where: { $0.id == target })
+        else { return }
+        // Removing a tab above the target shifts the target up by one, so the same index works both ways.
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: goal)
+        tab.openerID = nil
+        if tab.pinID != nil { unpin(tab) }
+        Browser.shared.scheduleSave()
+    }
+
+    func move(_ tab: Tab, to space: Space) {
+        guard tab.spaceID != space.id else { return }
+        let wasCurrent = currentTab === tab
+        remove(from: tab)
+        if wasCurrent {
+            let row = spaceTabs.filter { $0 !== tab }
+            selection[spaceID] = row.last?.id
+        }
+        tab.pinID = nil
+        tab.move(to: space)
+        if wasCurrent { select(space: space.id) }
+        selection[space.id] = tab.id
+        for visible in visibleTabs { visible.activate() }
+        Browser.shared.scheduleSave()
+    }
+
+    func togglePin() { if let tab = currentTab { tab.pinID == nil ? pin(tab) : unpin(tab) } }
+
+    func pin(_ tab: Tab) {
+        guard let url = tab.url, tab.pinID == nil, !isPrivate else { return }
+        withAnimation(Theme.spring) {
+            tab.pinID = Browser.shared.pin(url: url, title: tab.displayTitle, in: tab.spaceID).id
+        }
+        show(Toast(symbol: "pin.fill", text: "Pinned to \(space?.name ?? "this Space")"))
+    }
+
+    func unpin(_ tab: Tab) {
+        guard let pin = tab.pinID else { return }
+        withAnimation(Theme.spring) {
+            tab.pinID = nil
+            Browser.shared.unpin(pin)
+        }
+    }
+
+    func pinsChanged(_ pins: [Pin]) {
+        let known = Set(pins.map(\.id))
+        for tab in tabs { if let pin = tab.pinID, !known.contains(pin) { tab.pinID = nil } }
+    }
+
+    func spacesChanged(_ spaces: [Space]) {
+        let known = Set(spaces.map(\.id))
+        for tab in tabs where !known.contains(tab.spaceID) {
+            remove(from: tab)
+            Browser.shared.extensions.didClose(tab: tab, windowIsClosing: false)
+            tab.tearDown()
+        }
+        tabs.removeAll { !known.contains($0.spaceID) }
+        selection = selection.filter { known.contains($0.key) }
+        if !known.contains(spaceID), let first = spaces.first {
+            spaceID = first.id
+            for tab in visibleTabs { tab.activate() }
+        }
+    }
+
+    // MARK: Splits
+
+    var canSplit: Bool { visibleTabs.count == 1 && spaceTabs.count > 1 }
+
+    func splitWithNeighbor() {
+        guard let current = currentTab, visibleTabs.count == 1 else { return }
+        let inUse = Set(splits.flatMap(\.self))
+        let recent = recency.reversed().compactMap(tab)
+        guard let partner = (recent + spaceTabs).first(where: { $0 !== current && $0.spaceID == spaceID && !inUse.contains($0.id) })
+        else { return }
+        withAnimation(Theme.spring) { join(partner, with: current) }
+        partner.activate()
+    }
+
+    func join(_ tab: Tab, with other: Tab) {
+        guard tab !== other else { return }
+        remove(from: tab)
+        if let index = splits.firstIndex(where: { $0.contains(other.id) }) {
+            guard splits[index].count < 3 else { return }
+            splits[index].append(tab.id)
+        } else {
+            splits.append([other.id, tab.id])
+        }
+        Browser.shared.scheduleSave()
+    }
+
+    func separateSplit() {
+        guard let current = currentTab else { return }
+        withAnimation(Theme.spring) { splits.removeAll { $0.contains(current.id) } }
+        Browser.shared.scheduleSave()
+    }
+
+    private func remove(from tab: Tab) {
+        for index in splits.indices { splits[index].removeAll { $0 == tab.id } }
+        splits.removeAll { $0.count < 2 }
+    }
+
+    // MARK: Panels
+
+    func showCommandBar(_ mode: CommandBarMode) {
+        if peek != nil { closePeek() }
+        let isEditing = mode == .edit && currentTab != nil
+        withAnimation(Theme.spring) { commandBar = CommandBarModel(window: self, opensNewTab: !isEditing) }
+        controller?.showWindow(nil)
+    }
+
+    func hideCommandBar() {
+        guard commandBar != nil else { return }
+        commandBar?.cancel()
+        withAnimation(Theme.quick) { commandBar = nil }
+        focusPage()
+    }
+
+    func toggleSidebar() {
+        if Browser.shared.settings.layout == .top { return Browser.shared.settings.layout = .sidebar }
+        withAnimation(Theme.spring) {
+            isSidebarVisible.toggle()
+            isSidebarPeeking = false
+        }
+    }
+
+    func toggleLibrary(_ section: LibrarySection) {
+        withAnimation(Theme.quick) { library = library == section ? nil : section }
+    }
+
+    func toggleAssistant() { withAnimation(Theme.spring) { isAssistantVisible.toggle() } }
+
+    func show(peek tab: Tab) {
+        peek?.tearDown()
+        withAnimation(Theme.spring) { peek = tab }
+        tab.activate()
+    }
+
+    func closePeek() {
+        let tab = peek
+        withAnimation(Theme.quick) { peek = nil }
+        tab?.tearDown()
+        focusPage()
+    }
+
+    /// Turns the peeked page into a normal tab without reloading it.
+    func keepPeek(split: Bool = false) {
+        guard let tab = peek else { return }
+        withAnimation(Theme.spring) { peek = nil }
+        insert(tab, after: currentTab, target: split ? .split : .newTab)
+    }
+
+    func showFind() {
+        guard currentTab != nil else { return }
+        withAnimation(Theme.quick) { find = find ?? FindState() }
+    }
+
+    func hideFind() {
+        withAnimation(Theme.quick) { find = nil }
+        currentTab?.clearFind()
+        focusPage()
+    }
+
+    func findNext(backwards: Bool = false) {
+        guard let text = find?.text, let tab = currentTab else { return }
+        guard !text.isEmpty else {
+            find?.found = true
+            return
+        }
+        Task {
+            let found = await tab.find(text, backwards: backwards)
+            if find?.text == text { find?.found = found }
+        }
+    }
+
+    /// Escape closes one thing at a time, from the top down.
+    func dismissTopmost() -> Bool {
+        if commandBar != nil { hideCommandBar() }
+        else if peek != nil { closePeek() }
+        else if find != nil { hideFind() }
+        else if library != nil { withAnimation(Theme.quick) { library = nil } }
+        else if currentTab?.reader != nil { currentTab?.toggleReader() }
+        else if isAssistantVisible { toggleAssistant() }
+        else { return false }
+        return true
+    }
+
+    func focusPage() {
+        guard let view = (peek ?? currentTab)?.webView, view.window != nil else { return }
+        controller?.window?.makeFirstResponder(view)
+    }
+
+    // MARK: Page actions
+
+    func copyLink() {
+        guard let url = currentTab?.url else { return }
+        let clean = Browser.shared.settings.cleansLinks ? URLCleaner.clean(url) : url
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([clean as NSURL])
+        NSPasteboard.general.setString(clean.absoluteString, forType: .string)
+        show(Toast(symbol: "link", text: clean == url ? "Link copied" : "Link copied without trackers"))
+    }
+
+    func toggleBookmark() {
+        guard let tab = currentTab, let url = tab.url else { return }
+        let added = Browser.shared.toggleBookmark(url: url, title: tab.displayTitle)
+        show(Toast(symbol: added ? "bookmark.fill" : "bookmark", text: added ? "Bookmarked" : "Bookmark removed"))
+    }
+
+    func share() {
+        guard let url = currentTab?.url, let view = controller?.window?.contentView else { return }
+        let picker = NSSharingServicePicker(items: [URLCleaner.clean(url)])
+        let x = isSidebarShown ? sidebarWidth / 2 : view.bounds.midX
+        picker.show(relativeTo: NSRect(x: x, y: view.isFlipped ? 70 : view.bounds.maxY - 70, width: 1, height: 1), of: view, preferredEdge: .maxX)
+    }
+
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    func show(_ new: Toast) {
+        toastTask?.cancel()
+        withAnimation(Theme.spring) { toast = new }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            withAnimation(Theme.quick) { self?.toast = nil }
+        }
+    }
+}

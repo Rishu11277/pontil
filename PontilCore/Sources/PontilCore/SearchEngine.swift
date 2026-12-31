@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SearchEngine: String, Codable, Sendable, CaseIterable, Identifiable {
-    case brave, google, duckDuckGo, bing, ecosia, kagi
+    case brave, google, duckDuckGo, bing, ecosia, kagi, startpage, custom
 
     public var id: Self { self }
 
@@ -13,19 +13,33 @@ public enum SearchEngine: String, Codable, Sendable, CaseIterable, Identifiable 
         case .bing: "Bing"
         case .ecosia: "Ecosia"
         case .kagi: "Kagi"
+        case .startpage: "Startpage"
+        case .custom: "Your own"
         }
     }
 
     public func searchURL(for query: String) -> URL {
-        let base = switch self {
-        case .duckDuckGo: "https://duckduckgo.com/"
-        case .google: "https://www.google.com/search"
-        case .brave: "https://search.brave.com/search"
-        case .bing: "https://www.bing.com/search"
-        case .ecosia: "https://www.ecosia.org/search"
-        case .kagi: "https://kagi.com/search"
+        let base: String
+        switch self {
+        case .duckDuckGo: base = "https://duckduckgo.com/"
+        case .google: base = "https://www.google.com/search"
+        case .brave: base = "https://search.brave.com/search"
+        case .bing: base = "https://www.bing.com/search"
+        case .ecosia: base = "https://www.ecosia.org/search"
+        case .kagi: base = "https://kagi.com/search"
+        case .startpage: return Self.url("https://www.startpage.com/sp/search", query, name: "query")
+        // Used only while the person's own address is missing or broken.
+        case .custom: base = "https://search.brave.com/search"
         }
         return Self.url(base, query)
+    }
+
+    /// Fills `%s` in an address such as `https://example.com/?q=%s`.
+    public static func customURL(_ template: String, for query: String) -> URL? {
+        guard template.contains("%s"), let text = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+            let url = URL(string: template.trimmingCharacters(in: .whitespaces).replacing("%s", with: text)), url.isWeb, url.host() != nil
+        else { return nil }
+        return url
     }
 
     /// Endpoints that answer in the OpenSearch suggestion format: `["query", ["one", "two"]]`.
@@ -33,7 +47,8 @@ public enum SearchEngine: String, Codable, Sendable, CaseIterable, Identifiable 
         switch self {
         case .google:
             Self.url("https://suggestqueries.google.com/complete/search", query, extra: ["client": "firefox"])
-        case .brave: Self.url("https://search.brave.com/api/suggest", query)
+        case .brave, .custom: Self.url("https://search.brave.com/api/suggest", query)
+        case .startpage: Self.url("https://www.startpage.com/osuggestions", query)
         case .bing: Self.url("https://api.bing.com/osjson.aspx", query, name: "query")
         case .ecosia: Self.url("https://ac.ecosia.org/autocomplete", query, extra: ["type": "list"])
         case .kagi: Self.url("https://kagi.com/api/autosuggest", query)

@@ -1,0 +1,432 @@
+import AppKit
+import PontilCore
+import Testing
+import WebKit
+
+@testable import Pontil
+
+/// Drives the real browser, in real windows, against a small local website that CI serves.
+@Suite(.serialized) struct BrowserTests {
+    let browser = Browser.shared
+    let site = URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"] ?? "http://localhost:8080")!
+
+    private func page(_ name: String) -> URL { site.appending(path: name) }
+
+    /// Waits until something becomes true, checking often.
+    private func until(_ what: Comment, seconds: Double = 15, location: SourceLocation = #_sourceLocation, _ check: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if await check() { return }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        Issue.record("Timed out waiting: \(what)", sourceLocation: location)
+        throw CancellationError()
+    }
+
+    private func newWindow(isPrivate: Bool = false) async throws -> WindowModel {
+        try await until("Pontil has started") { !browser.spaces.isEmpty && browser.windows.count > 0 }
+        browser.settings = SharedSettings()
+        return browser.openWindow(isPrivate: isPrivate)
+    }
+
+    private func loaded(_ tab: Tab, _ title: String) async throws {
+        try await until("\(title) loads") { tab.title == title && !tab.isLoading }
+    }
+
+    private func script(_ tab: Tab, _ source: String) async throws -> Any? {
+        try await tab.webView?.callAsyncJavaScript(source, contentWorld: .page)
+    }
+
+    private func close(_ window: WindowModel) { window.controller?.window?.close() }
+
+    @Test func loadsPagesAndGoesBack() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        #expect(tab.host == "localhost")
+        #expect(!tab.canGoBack)
+        try await until("the icon arrives") { tab.icon != nil }
+        #expect(tab.isReadable)
+        _ = try await script(tab, "document.getElementById('next').click()")
+        try await loaded(tab, "Notes")
+        #expect(tab.canGoBack)
+        tab.goBack()
+        try await loaded(tab, "How glass learned to hold light")
+        #expect(tab.canGoForward)
+        try await until("the visit is recorded") { (try? await browser.database.searchHistory("glass learned"))?.isEmpty == false }
+    }
+
+    @Test func openedLinksBecomeTabs() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        _ = try await script(tab, "document.getElementById('blank').click()")
+        try await until("a second tab opens") { window.tabs.count == 2 }
+        let new = window.tabs[1]
+        try await loaded(new, "Calendar")
+        #expect(window.currentTab === new)
+        window.close(new)
+        #expect(window.currentTab === tab)
+        #expect(window.canReopenTab)
+        window.reopenTab()
+        try await until("the tab returns") { window.currentTab?.title == "Calendar" }
+    }
+
+    @Test func pagesCanOpenAndCloseWindows() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        browser.settings.allowsPopUps = true
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        _ = try await script(tab, "window.child = window.open('notes.html', 'x', 'width=400,height=300')")
+        try await until("the small window floats") { window.peek != nil }
+        try await loaded(#require(window.peek), "Notes")
+        _ = try await script(tab, "window.child.close()")
+        try await until("it closes itself") { window.peek == nil }
+    }
+
+    @Test func sleepingTabsWakeWhereTheyWere() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        _ = try await script(tab, "document.getElementById('next').click()")
+        try await loaded(tab, "Notes")
+        let other = window.open(page("basic.html"), in: .newTab)
+        try await loaded(other, "Basic")
+        #expect(tab.canSleep)
+        window.sleepOthers()
+        #expect(tab.isAsleep)
+        #expect(tab.title == "Notes")
+        window.select(tab)
+        #expect(!tab.isAsleep)
+        try await loaded(tab, "Notes")
+        try await until("its history is back") { tab.canGoBack }
+    }
+
+    @Test func closedTabsReleaseTheirMemory() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        window.open(page("basic.html"), in: .newTab)
+        weak var tab: Tab?
+        weak var view: WKWebView?
+        do {
+            let opened = window.open(page("notes.html"), in: .newTab)
+            try await loaded(opened, "Notes")
+            tab = opened
+            view = opened.webView
+            window.close(opened)
+        }
+        try await until("the tab is released") { tab == nil }
+        try await until("the web view is released") { view == nil }
+    }
+
+    @Test func splitsShowTabsTogether() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let first = window.open(page("notes.html"), in: .newTab), second = window.open(page("music.html"), in: .newTab)
+        try await loaded(second, "Music")
+        #expect(window.canSplit)
+        window.splitWithNeighbor()
+        #expect(window.visibleTabs.count == 2)
+        try await until("both pages are in the window") { first.webView?.window != nil && second.webView?.window != nil }
+        window.close(second)
+        #expect(window.currentTab === first)
+        #expect(window.visibleTabs.count == 1)
+        #expect(window.splits.isEmpty)
+    }
+
+    @Test func sessionsSurviveARestart() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let first = window.open(page("notes.html"), in: .newTab)
+        try await loaded(first, "Notes")
+        let second = window.open(page("music.html"), in: .background)
+        try await loaded(second, "Music")
+        window.sidebarWidth = 300
+        let data = try JSONEncoder().encode(window.snapshot())
+        let copy = WindowModel(snapshot: try JSONDecoder().decode(WindowSnapshot.self, from: data), spaces: browser.spaces, pins: browser.pins)
+        #expect(copy.tabs.map(\.title) == ["Notes", "Music"])
+        #expect(copy.currentTab?.id == first.id)
+        #expect(copy.sidebarWidth == 300)
+        #expect(copy.tabs[1].isAsleep)
+        copy.close()
+    }
+
+    @Test func separateSpacesKeepSeparateCookies() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let home = window.open(page("basic.html"), in: .newTab)
+        try await loaded(home, "Basic")
+        _ = try await script(home, "document.cookie = 'who=home; path=/; max-age=600'")
+        let space = browser.addSpace(name: "Separate", symbol: "leaf", tint: .moss, isIsolated: true)
+        window.select(space: space.id)
+        #expect(window.spaceTabs.isEmpty)
+        let other = window.open(page("basic.html"), in: .newTab)
+        try await loaded(other, "Basic")
+        #expect(try await script(other, "return document.cookie") as? String == "")
+        #expect(try await script(home, "return document.cookie") as? String == "who=home")
+        browser.remove(space)
+        #expect(browser.space(space.id) == nil)
+        #expect(window.tabs.count == 1)
+    }
+
+    @Test func privateWindowsLeaveNothingBehind() async throws {
+        let window = try await newWindow(isPrivate: true)
+        let tab = window.open(page("mail.html?secret"), in: .newTab)
+        try await loaded(tab, "Mail")
+        #expect(tab.webView?.configuration.websiteDataStore.isPersistent == false)
+        #expect(tab.webView?.configuration.webExtensionController == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await browser.database.recentHistory(limit: 500).allSatisfy { !$0.url.absoluteString.contains("secret") })
+        close(window)
+        #expect(!window.canReopenTab)
+    }
+
+    @Test func pinsOpenOnceAndUnpin() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let pin = browser.pin(url: page("mail.html"), title: "Mail", in: window.spaceID)
+        window.open(pin)
+        try await until("the pin opens") { window.currentTab?.title == "Mail" && window.currentTab?.isLoading == false }
+        window.open(pin)
+        #expect(window.tabs.count == 1)
+        #expect(window.spaceTabs.isEmpty)
+        browser.unpin(pin.id)
+        #expect(window.spaceTabs.count == 1)
+        #expect(window.currentTab?.pinID == nil)
+    }
+
+    @Test func blocksAdsAndRespectsExceptions() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        try await until("a block list is ready", seconds: 60) {
+            switch browser.blocker.status {
+            case .basic, .ready: true
+            default: false
+            }
+        }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        let display = "return getComputedStyle(document.getElementById('ad')).display"
+        try await until("the ad is hidden") { try! await script(tab, display) as? String == "none" }
+        tab.toggleBlockingForSite()
+        try await until("the ad returns on allowed sites") { !tab.isLoading && (try? await script(tab, display)) as? String == "block" }
+        #expect(browser.settings.allowedSites == ["localhost"])
+    }
+
+    @Test func readerFindsTheArticle() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        tab.toggleReader()
+        try await until("the reader opens") { tab.reader != nil }
+        let article = try #require(tab.reader)
+        #expect(article.title == "How glass learned to hold light")
+        #expect(article.byline.contains("Mira Okafor"))
+        #expect(article.content.contains("called a pontil"))
+        #expect(!article.content.contains("adsbygoogle"))
+        #expect(await tab.text(limit: 500).contains("glass studio"))
+        tab.toggleReader()
+        #expect(tab.reader == nil)
+    }
+
+    @Test func fillsSignInForms() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("login.html"), in: .newTab)
+        try await loaded(tab, "Sign in")
+        #expect(await tab.fill("asha@example.com", "s3cret", in: nil))
+        #expect(try await script(tab, "return [user.value, pass.value].join(' ')") as? String == "asha@example.com s3cret")
+        #expect(try await script(tab, "return typeof pontil") as? String == "undefined")
+    }
+
+    @Test func passwordRulesAreStrict() throws {
+        #expect(LoginSite(host: "accounts.example.com").accepts("example.com"))
+        #expect(!LoginSite(host: "example.com").accepts("accounts.example.com"))
+        #expect(!LoginSite(host: "evilexample.com").accepts("example.com"))
+        #expect(!LoginSite(host: "example.com.evil.org").accepts("example.com"))
+        let one = PasswordVault.strongPassword()
+        #expect(one.count == 20 && one != PasswordVault.strongPassword())
+    }
+
+    @Test func savesAndFindsPasswords() async throws {
+        _ = try await newWindow()
+        let vault = browser.passwords
+        let login = PendingLogin(site: LoginSite(host: "www.Shop.example"), username: "asha", password: "first")
+        #expect(await vault.save(login))
+        #expect(vault.logins.contains { $0.host == "shop.example" && $0.username == "asha" })
+        #expect(await vault.offerToSave(login) == nil)
+        var changed = login
+        changed.password = "second"
+        guard case .save(_, let isUpdate)? = await vault.offerToSave(changed)?.kind else { return #expect(Bool(false), "should offer an update") }
+        #expect(isUpdate)
+        for saved in vault.logins { await vault.remove(saved) }
+        #expect(vault.logins.isEmpty)
+        close(try #require(browser.activeWindow))
+    }
+
+    @Test func downloadsFilesWithoutReplacing() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        for expected in 1...2 {
+            _ = try await script(tab, "document.getElementById('file').click()")
+            try await until("download \(expected) finishes") { browser.downloads.items.filter { $0.state == .finished }.count == expected }
+        }
+        #expect(Set(browser.downloads.items.map(\.name)) == ["studio.css", "studio 2.css"])
+        #expect(browser.downloads.items.allSatisfy(\.exists))
+        browser.downloads.clearFinished()
+    }
+
+    @Test func remembersZoomForEachSite() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("notes.html"), in: .newTab)
+        try await loaded(tab, "Notes")
+        tab.zoomIn()
+        #expect(tab.zoom == 1.1)
+        let other = window.open(page("music.html"), in: .newTab)
+        try await loaded(other, "Music")
+        #expect(other.webView?.pageZoom == 1.1)
+        other.setZoom(1)
+        #expect(tab.webView?.pageZoom == 1)
+        #expect(browser.settings.zoomBySite.isEmpty)
+    }
+
+    @Test func explainsPagesThatFail() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(URL(string: "http://localhost:1/")!, in: .newTab)
+        try await until("the failure shows") { tab.failure != nil }
+        #expect(tab.failure?.kind == .refused)
+        tab.load(page("basic.html"))
+        try await loaded(tab, "Basic")
+        #expect(tab.failure == nil)
+    }
+
+    @Test func findsTextOnThePage() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        #expect(await tab.find("furnace", backwards: false))
+        #expect(await !tab.find("submarine", backwards: false))
+    }
+
+    @Test func commandBarFindsEverything() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("calendar.html"), in: .newTab)
+        try await loaded(tab, "Calendar")
+        window.open(page("notes.html"), in: .newTab)
+        window.showCommandBar(.newTab)
+        let bar = try #require(window.commandBar)
+        bar.text = "calen"
+        try await until("the open tab is offered") { bar.items.contains { $0.hint == "Switch to Tab" && $0.title == "Calendar" } }
+        bar.text = "6*7"
+        #expect(bar.items.first?.title == "42" || bar.items.contains { $0.title == "42" })
+        bar.text = "example.com"
+        #expect(bar.items.first?.detail == "Open address")
+        bar.text = "reader"
+        #expect(bar.items.contains { $0.detail == "Command" && $0.title == "Reader" })
+        bar.text = "why is the sky blue"
+        #expect(bar.items.first?.detail == "Brave Search")
+        bar.move(-1)
+        #expect(bar.selected == bar.items.count - 1)
+        #expect(window.dismissTopmost())
+        #expect(window.commandBar == nil)
+    }
+
+    @Test func everyCommandIsInTheMenuOnce() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
+        let items = all(try #require(NSApp.mainMenu))
+        for command in Command.allCases {
+            #expect(items.filter { $0 is ActionItem && $0.title == command.title }.count == 1, "\(command.title)")
+        }
+        var seen: [String: String] = [:]
+        for item in items where !item.keyEquivalent.isEmpty {
+            let combo = KeyCombo(item.keyEquivalent, item.keyEquivalentModifierMask.intersection(KeyCombo.relevant)).text
+            #expect(seen[combo] == nil, "\(combo) is used by \(seen[combo] ?? "") and \(item.title)")
+            seen[combo] = item.title
+        }
+        browser.settings.shortcuts[Command.reader.rawValue] = "ctrl+shift+e"
+        let changed = all(try #require(NSApp.mainMenu)).first { $0.title == Command.reader.title }
+        #expect(changed?.keyEquivalent == "e")
+        #expect(changed?.keyEquivalentModifierMask == [.control, .shift])
+        for command in Command.allCases { if let combo = command.original { #expect(KeyCombo(text: combo.text) == combo) } }
+        browser.settings.shortcuts = [:]
+    }
+
+    @Test func extensionsRunAndCanBeRemoved() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let folder = URL.temporaryDirectory.appending(path: "pontil-ext-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manifest = """
+            {"manifest_version":3,"name":"Marker","version":"1.0","permissions":["storage"],
+            "content_scripts":[{"matches":["<all_urls>"],"js":["mark.js"]}],"action":{"default_title":"Marker"}}
+            """
+        try Data(manifest.utf8).write(to: folder.appending(path: "manifest.json"))
+        try Data("document.documentElement.dataset.marked = 'yes'".utf8).write(to: folder.appending(path: "mark.js"))
+        try await browser.extensions.install(from: folder) { _ in true }
+        let item = try #require(browser.extensions.installed.first)
+        #expect(item.name == "Marker")
+        let info: [ExtensionInfo] = try await browser.database.load(.extensionInfo)
+        let parts: [ExtensionPart] = try await browser.database.load(.extensionPart)
+        #expect(ExtensionPart.join(parts, for: try #require(info.first)) != nil)
+
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        try await until("its script runs") { (try? await script(tab, "return document.documentElement.dataset.marked")) as? String == "yes" }
+        #expect(browser.extensions.buttons.count == 1)
+        browser.extensions.remove(item)
+        #expect(browser.extensions.installed.isEmpty)
+        await #expect(throws: (any Error).self) { try await browser.extensions.install(from: page("nothing")) }
+    }
+
+    @Test func readsChromePackages() throws {
+        let zip = Data([0x50, 0x4B, 3, 4, 9, 9])
+        #expect(try ExtensionManager.archive(from: zip) == zip)
+        let version3 = Data("Cr24".utf8) + Data([3, 0, 0, 0, 5, 0, 0, 0]) + Data(repeating: 7, count: 5) + zip
+        #expect(try ExtensionManager.archive(from: version3) == zip)
+        let version2 = Data("Cr24".utf8) + Data([2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0]) + Data(repeating: 7, count: 3) + zip
+        #expect(try ExtensionManager.archive(from: version2) == zip)
+        #expect(throws: (any Error).self) { try ExtensionManager.archive(from: Data("hello, not a package".utf8)) }
+    }
+
+    @Test func movesAndReordersTabs() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tabs = ["basic", "notes", "music"].map { window.open(page("\($0).html"), in: .newTab) }
+        window.move(tabs[2].id, before: tabs[0].id)
+        #expect(window.tabs.map(\.id) == [tabs[2], tabs[0], tabs[1]].map(\.id))
+        window.move(tabs[2].id, before: tabs[1].id)
+        #expect(window.tabs.map(\.id) == [tabs[0], tabs[1], tabs[2]].map(\.id))
+        let space = browser.addSpace(name: "Elsewhere", symbol: "bolt", tint: .rose, isIsolated: false)
+        window.move(tabs[1], to: space)
+        #expect(window.spaceTabs.map(\.id) == [tabs[0], tabs[2]].map(\.id))
+        window.select(space: space.id)
+        #expect(window.currentTab === tabs[1])
+        browser.remove(space)
+    }
+
+    @Test func opensInterfaceQuickly() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let clock = ContinuousClock()
+        let bar = clock.measure { window.showCommandBar(.newTab) }
+        window.hideCommandBar()
+        let open = clock.measure { _ = window.open(page("basic.html"), in: .newTab) }
+        print("PERF command bar \(bar), new tab \(open)")
+        #expect(bar < .milliseconds(100))
+        #expect(open < .milliseconds(400))
+    }
+}

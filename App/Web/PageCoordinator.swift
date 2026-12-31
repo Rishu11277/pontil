@@ -1,0 +1,254 @@
+import AppKit
+import PontilCore
+import WebKit
+
+/// Answers WebKit's questions about one tab: where it may go, what to download and which dialogs to show.
+final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private unowned let tab: Tab
+    /// Hosts whose broken certificate the person chose to accept, until Pontil quits.
+    private static var acceptedCertificates: [String: Data] = [:]
+    private static var rejectedCertificates: [String: Data] = [:]
+
+    init(tab: Tab) { self.tab = tab }
+
+    static func acceptCertificate(for host: String) {
+        if let certificate = rejectedCertificates[host] { acceptedCertificates[host] = certificate }
+    }
+
+    // MARK: Navigation
+
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences
+    ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        guard let url = action.request.url, let window = tab.window else { return (.cancel, preferences) }
+        if action.shouldPerformDownload { return (.download, preferences) }
+        let settings = Browser.shared.settings
+        preferences.allowsContentJavaScript = settings.runsJavaScript
+        preferences.preferredHTTPSNavigationPolicy = switch settings.httpsMode {
+        case .prefer: .automaticFallbackToHTTP
+        case .strict: .errorOnFailure
+        case .off: .keepAsRequested
+        }
+
+        let scheme = url.scheme?.lowercased() ?? ""
+        let internalSchemes: Set<String> = ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension"]
+        guard internalSchemes.contains(scheme) else {
+            // Only a real click, or the page itself, may ask to open another app. Frames may not.
+            if action.sourceFrame.isMainFrame || action.navigationType == .linkActivated { await openExternally(url) }
+            return (.cancel, preferences)
+        }
+        if scheme == "file", tab.url?.isFileURL != true, action.navigationType != .other { return (.cancel, preferences) }
+
+        if action.navigationType == .linkActivated {
+            let keys = action.modifierFlags
+            let isMiddle = action.buttonNumber == 2 || action.buttonNumber == 4
+            if keys.contains(.command) || isMiddle {
+                window.open(url, in: keys.contains(.shift) != settings.opensLinksInFront ? .newTab : .background, after: tab)
+                return (.cancel, preferences)
+            }
+            if keys.contains(.shift), settings.shiftClickPeeks {
+                window.open(url, in: .peek)
+                return (.cancel, preferences)
+            }
+            if keys.contains(.option) { return (.download, preferences) }
+        }
+        if action.targetFrame?.isMainFrame == true { tab.updateBlocking(for: url) }
+        return (.allow, preferences)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if let http = response.response as? HTTPURLResponse,
+            http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
+        {
+            return .download
+        }
+        return response.canShowMIMEType ? .allow : .download
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        Browser.shared.downloads.track(download, from: tab)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        Browser.shared.downloads.track(download, from: tab)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab.didStart() }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tab.didCommit() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { tab.didFinish() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { tab.didCrash() }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        let error = error as NSError
+        // Not failures: the person stopped the page, went elsewhere, or the link became a download.
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain", [102, 204].contains(error.code) { return }
+        let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? tab.url
+        let kind: PageFailure.Kind = switch error.code {
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed: .offline
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: .notFound
+        case NSURLErrorCannotConnectToHost: .refused
+        case NSURLErrorTimedOut: .timedOut
+        case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
+            NSURLErrorServerCertificateNotYetValid, NSURLErrorSecureConnectionFailed: .certificate
+        default: .other
+        }
+        tab.failure = PageFailure(kind: kind, url: failing, detail: error.localizedDescription)
+    }
+
+    func webView(
+        _ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let space = challenge.protectionSpace
+        switch space.authenticationMethod {
+        case NSURLAuthenticationMethodServerTrust:
+            guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
+            let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first.map { SecCertificateCopyData($0) as Data }
+            if let leaf, Self.acceptedCertificates[space.host] == leaf { return (.useCredential, URLCredential(trust: trust)) }
+            Self.rejectedCertificates[space.host] = leaf
+            return (.performDefaultHandling, nil)
+        case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM:
+            guard let credential = await askForSignIn(space, isRetry: challenge.previousFailureCount > 0) else {
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            return (.useCredential, credential)
+        default:
+            return (.performDefaultHandling, nil)
+        }
+    }
+
+    private func askForSignIn(_ space: URLProtectionSpace, isRetry: Bool) async -> URLCredential? {
+        let alert = NSAlert()
+        alert.messageText = "\(space.host) asks for a username and password."
+        alert.informativeText = isRetry ? "That sign-in was not accepted. Try again."
+            : space.receivesCredentialSecurely ? "Your sign-in is sent encrypted." : "This connection is not encrypted. Others on the network could read your sign-in."
+        let user = NSTextField(frame: NSRect(x: 0, y: 32, width: 260, height: 24))
+        user.placeholderString = "Username"
+        let password = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        password.placeholderString = "Password"
+        user.nextKeyView = password
+        let fields = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
+        fields.subviews = [user, password]
+        alert.accessoryView = fields
+        alert.window.initialFirstResponder = user
+        alert.addButton(withTitle: "Sign In")
+        alert.addButton(withTitle: "Cancel")
+        guard await present(alert) == .alertFirstButtonReturn else { return nil }
+        return URLCredential(user: user.stringValue, password: password.stringValue, persistence: .forSession)
+    }
+
+    private func openExternally(_ url: URL) async {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+            tab.window?.show(.init(symbol: "questionmark.app", text: "No app opens \(url.scheme ?? "this") links"))
+            return
+        }
+        let name = FileManager.default.displayName(atPath: app.path(percentEncoded: false)).replacing(".app", with: "")
+        let alert = NSAlert()
+        alert.messageText = "Open this link in \(name)?"
+        alert.informativeText = "\(tab.host) wants to open another app."
+        alert.icon = NSWorkspace.shared.icon(forFile: app.path(percentEncoded: false))
+        alert.addButton(withTitle: "Open \(name)")
+        alert.addButton(withTitle: "Cancel")
+        if await present(alert) == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+    }
+
+    // MARK: Windows
+
+    func webView(
+        _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let window = tab.window else { return nil }
+        let new = Tab(adopting: configuration, opener: tab, window: window)
+        // A small window with a set size is usually a sign-in or a payment, so it floats over its page.
+        if windowFeatures.width != nil, windowFeatures.height != nil, action.modifierFlags.isDisjoint(with: .command) {
+            window.show(peek: new)
+        } else {
+            window.insert(new, after: tab, target: action.modifierFlags.contains(.command) ? .background : .newTab)
+        }
+        return new.webView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        guard let window = tab.window else { return }
+        window.peek === tab ? window.closePeek() : window.close(tab)
+    }
+
+    // MARK: Dialogs
+
+    private func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        guard let host = tab.webView?.window else { return await MainActor.run { alert.runModal() } }
+        return await alert.beginSheetModal(for: host)
+    }
+
+    private func dialog(_ message: String, _ frame: WKFrameInfo) -> NSAlert {
+        let host = frame.securityOrigin.host
+        let alert = NSAlert()
+        alert.messageText = host.isEmpty ? "This page says:" : "\(host) says:"
+        // Pages have used endless text to push buttons off screen.
+        alert.informativeText = String(message.prefix(2_000))
+        alert.icon = tab.icon ?? NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        return alert
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+        _ = await present(dialog(message, frame))
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        let alert = dialog(message, frame)
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        return await present(alert) == .alertFirstButtonReturn
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo
+    ) async -> String? {
+        let alert = dialog(prompt, frame)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = defaultText ?? ""
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        return await present(alert) == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        guard let host = webView.window else { return nil }
+        return await panel.beginSheetModal(for: host) == .OK ? panel.urls : nil
+    }
+
+    func webView(
+        _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+    ) async -> WKPermissionDecision {
+        .prompt
+    }
+
+    // MARK: WebKit extras (see the note in Tab)
+
+    @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
+    func contentRule(_ webView: WKWebView, identifier: String, action: NSObject, url: URL) {
+        if action.responds(to: Selector(("blockedLoad"))), action.value(forKey: "blockedLoad") as? Bool == true { tab.didBlock() }
+    }
+
+    @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+    func geolocation(
+        _ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        Task {
+            let alert = NSAlert()
+            alert.messageText = "Share your location with \(origin.host)?"
+            alert.informativeText = "The site can use it until you close this page."
+            alert.icon = NSImage(systemSymbolName: "location.fill", accessibilityDescription: nil)
+            alert.addButton(withTitle: "Don't Share")
+            alert.addButton(withTitle: "Share")
+            decisionHandler(await present(alert) == .alertSecondButtonReturn ? .grant : .deny)
+        }
+    }
+}

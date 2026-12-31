@@ -1,0 +1,131 @@
+import PontilCore
+import SwiftUI
+
+/// Pages fill the window from edge to edge. Everything else is glass that floats above them.
+struct RootView: View {
+    @Bindable var window: WindowModel
+    @Environment(Browser.self) private var browser
+
+    private var isTop: Bool { browser.settings.layout == .top }
+    private var isDocked: Bool { !isTop && window.isSidebarVisible }
+
+    /// How much of the page the floating glass covers, so WebKit can lay out around it.
+    private var insets: EdgeInsets {
+        EdgeInsets(
+            top: isTop ? Theme.topBarHeight + Theme.margin * 2 : 0,
+            leading: isDocked ? window.sidebarWidth + Theme.margin * 2 : 0, bottom: 0,
+            trailing: window.isAssistantVisible && window.currentTab != nil ? AssistantPanel.width + Theme.margin * 2 : 0)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Backdrop(tint: window.tint)
+            PageArea(window: window, insets: insets)
+            if let section = window.library {
+                LibraryView(window: window, section: section)
+                    .background(.background)
+                    .clipShape(.rect(cornerRadius: Theme.pageRadius))
+                    .padding(EdgeInsets(
+                        top: max(insets.top, Theme.margin), leading: max(insets.leading, Theme.margin), bottom: Theme.margin,
+                        trailing: max(insets.trailing, Theme.margin)))
+                    .transition(.opacity)
+            }
+            chrome
+            overlays
+        }
+        .ignoresSafeArea()
+        .tint(window.tint)
+        .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }
+        .sheet(isPresented: Bindable(Welcome.shared)[isPresentedIn: window.id]) { WelcomeView(window: window).tint(window.tint) }
+        .onChange(of: window.isSidebarShown || isTop, initial: true) { _, isShown in
+            (window.controller?.window as? BrowserWindow)?.areControlsVisible = isShown
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let pages = urls.filter { $0.isWeb || $0.isFileURL }
+            for url in pages { window.open(url, in: .newTab) }
+            return !pages.isEmpty
+        }
+    }
+
+    @ViewBuilder private var chrome: some View {
+        if isTop {
+            TopBar(window: window).padding(Theme.margin).transition(.move(edge: .top).combined(with: .opacity))
+        } else if window.isSidebarShown {
+            Sidebar(window: window)
+                .frame(width: window.sidebarWidth)
+                .padding(Theme.margin)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+                .onHover { if !$0, window.isSidebarPeeking { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
+        }
+        if !isTop, !window.isSidebarVisible, !window.isSidebarPeeking {
+            // With the sidebar away, resting the pointer on the left edge brings it back for a moment.
+            EdgeSensor { withAnimation(Theme.spring) { window.isSidebarPeeking = true } }
+                .frame(width: 6).frame(maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var overlays: some View {
+        if window.isAssistantVisible, let tab = window.currentTab {
+            AssistantPanel(window: window, tab: tab)
+                .padding(.vertical, Theme.margin).padding(.trailing, Theme.margin).padding(.top, insets.top == 0 ? 0 : insets.top - Theme.margin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+        VStack(spacing: 10) {
+            if window.find != nil { FindBar(window: window).transition(.move(edge: .top).combined(with: .opacity)) }
+            if let tab = window.currentTab, let offer = tab.offeredLogin {
+                LoginOfferView(tab: tab, offer: offer).id(offer.id).transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.quick, value: window.currentTab?.offeredLogin?.id)
+        .padding(.top, 12).padding(insets)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.trailing, 14)
+
+        VStack(alignment: .leading) {
+            Spacer()
+            if let toast = window.toast {
+                Label(toast.text, systemImage: toast.symbol).font(.callout.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
+                    .glassEffect(Theme.glass, in: .capsule).id(toast.id)
+                    .frame(maxWidth: .infinity).transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityAddTraits(.isStaticText)
+            } else if let link = window.visibleTabs.lazy.compactMap(\.hoveredLink).first ?? window.peek?.hoveredLink, window.commandBar == nil,
+                browser.settings.showsLinkAddresses
+            {
+                Text(link.absoluteString).font(.caption).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 10).padding(.vertical, 5).glassEffect(Theme.glass, in: .capsule)
+                    .frame(maxWidth: 520, alignment: .leading).transition(.opacity)
+            }
+        }
+        .animation(Theme.quick, value: window.currentTab?.hoveredLink == nil)
+        .padding(12).padding(insets).frame(maxWidth: .infinity, alignment: .leading)
+        .allowsHitTesting(false)
+
+        if let tab = window.peek { PeekView(window: window, tab: tab).transition(.scale(scale: 0.94).combined(with: .opacity)) }
+
+        if let model = window.commandBar {
+            Color.black.opacity(0.001).onTapGesture { window.hideCommandBar() }
+            CommandBar(model: model)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+        }
+    }
+}
+
+/// Notices the pointer without taking clicks away from the page below.
+private struct EdgeSensor: NSViewRepresentable {
+    let entered: () -> Void
+
+    final class Sensor: NSView {
+        var entered: () -> Void = {}
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+        }
+        override func mouseEntered(with event: NSEvent) { entered() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Sensor { Sensor() }
+    func updateNSView(_ view: Sensor, context: Context) { view.entered = entered }
+}

@@ -145,4 +145,18 @@ import Testing
         #expect(read.searchEngine == .brave)
         #expect(read.blocksAds == false)
     }
+
+    /// Catches a setting that was added but never stored, which would silently reset at every launch.
+    @Test func everySettingIsStored() {
+        #expect(Mirror(reflecting: SharedSettings()).children.count == SharedSettings.fieldCount)
+    }
+
+    @Test func customSearchNeedsAPlaceForTheQuery() {
+        var settings = SharedSettings()
+        settings.searchEngine = .custom
+        #expect(settings.searchURL(for: "a b").host() == "search.brave.com")
+        settings.customSearch = "https://find.example/?q=%s&x=1"
+        #expect(settings.searchURL(for: "a&b c").absoluteString == "https://find.example/?q=a%26b%20c&x=1")
+        #expect(settings.url(for: "example.com")?.absoluteString == "https://example.com")
+    }
 }

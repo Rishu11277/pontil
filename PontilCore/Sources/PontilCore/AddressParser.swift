@@ -49,14 +49,6 @@ public enum AddressParser {
         return URL(string: "https://\(text)").map(Destination.address) ?? .search(text)
     }
 
-    public static func url(for input: String, engine: SearchEngine) -> URL? {
-        switch parse(input) {
-        case .address(let url): url
-        case .search(let query): engine.searchURL(for: query)
-        case nil: nil
-        }
-    }
-
     private static func isIPv4(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }

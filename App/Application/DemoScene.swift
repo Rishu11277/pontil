@@ -1,0 +1,46 @@
+import Foundation
+import PontilCore
+
+/// Sets up a window for automated screenshots. Does nothing in a release build.
+enum DemoScene {
+    static func runIfRequested() {
+        #if DEBUG
+            guard let scene = Demo.scene, let window = Browser.shared.windows.first else { return }
+            let site = URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"] ?? "http://localhost:8080")!
+            let browser = Browser.shared
+            for (path, title) in [("mail.html", "Mail"), ("calendar.html", "Calendar"), ("music.html", "Music"), ("notes.html", "Notes")] {
+                browser.pin(url: site.appending(path: path), title: title, in: window.spaceID)
+            }
+            browser.addSpace(name: "Work", symbol: "briefcase", tint: .cobalt, isIsolated: false)
+            browser.addSpace(name: "Reading", symbol: "book", tint: .moss, isIsolated: false)
+            for page in ["article.html", "calendar.html", "music.html"] { window.open(site.appending(path: page), in: .newTab) }
+            window.selectTab(at: 4)
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                switch scene {
+                case "command":
+                    window.showCommandBar(.newTab)
+                    window.commandBar?.text = "gla"
+                case "top": browser.settings.layout = .top
+                case "split": window.splitWithNeighbor()
+                case "reader": window.currentTab?.toggleReader()
+                case "library": window.toggleLibrary(.history)
+                case "controls": browser.settings.theme = .dark
+                case "edge": browser.settings.pageFrame = .edgeToEdge
+                case "edgetop":
+                    browser.settings.pageFrame = .edgeToEdge
+                    browser.settings.layout = .top
+                case "start": browser.openWindow()
+                case "private": browser.openWindow(isPrivate: true)
+                case "assistant": window.toggleAssistant()
+                case "hidden": window.toggleSidebar()
+                case "settings": SettingsWindow.show(.appearance)
+                case "account": SettingsWindow.show(.account)
+                case "shortcuts": SettingsWindow.show(.shortcuts)
+                case "failure": window.open(URL(string: "https://nothing.invalid")!, in: .newTab)
+                default: break
+                }
+            }
+        #endif
+    }
+}

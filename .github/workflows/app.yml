@@ -1,0 +1,54 @@
+name: App
+on:
+  push:
+    branches: [main]
+    paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      PONTIL_SITE: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build -skipPackagePluginValidation 2>&1 | tee /tmp/build.log | grep -E "error:|warning:|BUILD|TEST BUILD" | sort -u | head -150
+      - name: Serve the test site
+        run: nohup python3 -m http.server 8080 --directory AppTests/Site > /tmp/site.log 2>&1 &
+      - name: Test
+        run: |
+          set -o pipefail
+          TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE \
+          xcodebuild test-without-building -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build -parallel-testing-enabled NO 2>&1 | tee /tmp/test.log | grep -vE "^\s*$|IDETestOperations|Metadata" | tail -170
+      - name: Screenshots
+        if: always()
+        run: |
+          APP=build/Build/Products/Debug/Pontil.app/Contents/MacOS/Pontil
+          mkdir -p shots
+          osascript -e 'tell application "Finder" to close every window' || true
+          for scene in plain command top split reader library controls edge edgetop start private assistant hidden settings account shortcuts failure welcome; do
+            rm -rf /tmp/pontil-$scene; mkdir -p /tmp/pontil-$scene
+            PONTIL_DEMO=/tmp/pontil-$scene PONTIL_SCENE=$scene $APP > /tmp/$scene.log 2>&1 &
+            PID=$!
+            sleep 9
+            screencapture -x -t jpg shots/$scene.jpg
+            kill -0 $PID 2>/dev/null && echo "$scene ran" || { echo "::error::$scene crashed"; tail -5 /tmp/$scene.log; }
+            kill $PID 2>/dev/null; sleep 1; kill -9 $PID 2>/dev/null || true
+          done
+          ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Pontil* 2>/dev/null | head -2); do head -c 6000 "$f"; done
+      - name: Publish screenshots
+        if: always()
+        run: |
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout -q --orphan ci-shots; git rm -rfq --cached .; git add -f shots; git commit -qm "Screenshots for $GITHUB_SHA"
+          git push -qf origin HEAD:ci-shots
