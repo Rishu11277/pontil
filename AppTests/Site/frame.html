@@ -1,0 +1,4 @@
+<!doctype html>
+<title>Frame</title>
+<div class="ad-in-frame" id="ad">Ad</div>
+<script>addEventListener("message", (event) => event.source.postMessage(getComputedStyle(document.getElementById("ad")).display, "*"));</script>

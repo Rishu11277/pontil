@@ -242,6 +242,106 @@ import WebKit
         #expect(browser.settings.allowedSites == ["localhost"])
     }
 
+    private func use(_ rules: String) async throws {
+        browser.settings.ownFilters = rules
+        let count = rules.split(separator: "\n").count
+        try await until("the rules are ready", seconds: 30) { browser.blocker.ownCount == count }
+        #expect(browser.blocker.ownProblems.isEmpty)
+    }
+
+    @Test func rulesWorkInsidePagesAndFrames() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        try await use(
+            """
+            localhost##.banner
+            localhost##.post:has-text(Sponsored)
+            localhost##.promo:style(height: 20px !important)
+            localhost##+js(set, page.adsBlocked, false)
+            127.0.0.1##.ad-in-frame
+            ||127.0.0.1/ad.js$script,redirect=noopjs,domain=localhost
+            """)
+        let tab = window.open(page("blocking.html"), in: .newTab)
+        try await loaded(tab, "Blocking")
+        let look = "return ['banner', 'sponsored', 'story'].map((id) => getComputedStyle(document.getElementById(id)).display).join(' ')"
+        try await until("ads are hidden") { (try? await script(tab, look)) as? String == "none none block" }
+        #expect(try await script(tab, "return document.getElementById('promo').offsetHeight") as? Int == 20)
+        // This runs before the page's own scripts, or it would come too late.
+        #expect(try await script(tab, "return window.sawBlocker") as? Bool == false)
+        // The page hears that the blocked file arrived, but it never ran.
+        #expect(try await script(tab, "return [window.answered === true, window.missing === true, window.adRan === true].join(' ')") as? String == "true false false")
+        let inFrame = "return await new Promise((done) => { addEventListener('message', (event) => done(event.data), { once: true }); document.getElementById('frame').contentWindow.postMessage('', '*'); })"
+        #expect(try await script(tab, inFrame) as? String == "none")
+        #expect(tab.blocked["127.0.0.1"] == 1)
+
+        // Rules reach pages that are already open, and leave them again.
+        browser.settings.ownFilters = "localhost###story"
+        try await until("the change shows at once") { (try? await script(tab, "return ['banner', 'story'].map((id) => getComputedStyle(document.getElementById(id)).display).join(' ')")) as? String == "block none" }
+    }
+
+    @Test func harmfulPagesStayClosedAndLinksGetCleaned() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        try await use("||127.0.0.1/popup.html$doc\n||127.0.0.1/popup.html$popup\n$removeparam=tracker")
+        let tab = window.open(page("notes.html").appending(queryItems: [.init(name: "tracker", value: "1"), .init(name: "keep", value: "2")]), in: .newTab)
+        try await loaded(tab, "Notes")
+        #expect(tab.url?.query() == "keep=2")
+
+        let harmful = URL(string: "http://127.0.0.1:8080/popup.html")!
+        tab.load(harmful)
+        try await until("the page is stopped") { tab.failure?.kind == .blocked }
+        tab.goBack()
+        #expect(tab.failure == nil && tab.host == "localhost")
+        PageCoordinator.acceptStop(for: "127.0.0.1")
+        tab.load(harmful)
+        try await loaded(tab, "Pop-up")
+
+        browser.settings.allowsPopUps = true
+        let other = window.open(page("blocking.html"), in: .newTab)
+        try await loaded(other, "Blocking")
+        let count = window.tabs.count
+        _ = try await script(other, "window.open('http://127.0.0.1:8080/popup.html')")
+        try await until("the pop-up is gone") { window.toast?.text == "Blocked a pop-up" }
+        #expect(window.tabs.count == count && window.peek == nil)
+    }
+
+    @Test func hidingByHandLasts() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("blocking.html"), in: .newTab)
+        try await loaded(tab, "Blocking")
+        tab.startPicking()
+        let press = "const node = document.getElementById('promo'), box = node.getBoundingClientRect(); node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: box.x + 5, clientY: box.y + 5 }))"
+        try await until("the banner is chosen") {
+            _ = try? await script(tab, press)
+            return tab.picking?.selector != nil
+        }
+        #expect(tab.picking?.selector == "#promo")
+        tab.hidePicked()
+        #expect(browser.settings.ownFilters == "localhost###promo\n")
+        let display = "return getComputedStyle(document.getElementById('promo')).display"
+        try await until("it is hidden") { (try? await script(tab, display)) as? String == "none" }
+        tab.reload()
+        try await until("it stays hidden") { !tab.isLoading && (try? await script(tab, display)) as? String == "none" }
+        #expect(tab.ownRulesHere.count == 1)
+        tab.showHiddenAgain()
+        try await until("it comes back") { (try? await script(tab, display)) as? String == "block" }
+        #expect(browser.settings.ownFilters.isEmpty)
+    }
+
+    @Test func onlyTheEssentialListsStartOn() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let blocker = browser.blocker
+        #expect(FilterList.all.filter { $0.group == .essential }.allSatisfy(blocker.isOn))
+        #expect(!FilterList.all.filter { $0.group == .annoyances }.contains(where: blocker.isOn))
+        let cookies = try #require(FilterList.all.first { $0.id == "easylist-cookies" })
+        blocker.set(cookies, isOn: true)
+        #expect(blocker.isOn(cookies) && browser.settings.filterLists == ["easylist-cookies": true])
+        blocker.set(cookies, isOn: false)
+        #expect(browser.settings.filterLists.isEmpty)
+    }
+
     @Test func readerFindsTheArticle() async throws {
         let window = try await newWindow()
         defer { close(window) }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blocking</title>
+<link rel="stylesheet" href="style.css">
+<script>window.page = { adsBlocked: true }; window.sawBlocker = page.adsBlocked;</script>
+</head>
+<body>
+<main>
+<h1>Blocking</h1>
+<div class="banner" id="banner">Buy more glass</div>
+<div class="post" id="sponsored"><span>Sponsored</span> Glass on sale</div>
+<div class="post" id="story">A new kiln</div>
+<div class="promo" id="promo" style="height: 80px">Subscribe</div>
+</main>
+<iframe id="frame" src="http://127.0.0.1:8080/frame.html" width="300" height="80"></iframe>
+<script src="http://127.0.0.1:8080/ad.js" onload="window.answered = true" onerror="window.missing = true"></script>
+</body>
+</html>

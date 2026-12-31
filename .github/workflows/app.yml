@@ -69,7 +69,7 @@ jobs:
             [ "$1" = plain ] && ps -o rss=,%cpu= -p $(pgrep -x Pontil | head -1) | awk '{print "PERF idle " $1/1024 " MB, " $2 "% CPU"}'
             pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
           }
-          for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages privacy passwords extensions importing account shortcuts failure welcome; do
+          for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages blocking privacy passwords pick extensions importing account shortcuts failure welcome; do
             shoot $scene $scene $PONTIL_SITE 8
           done
           shoot web-wikipedia web https://en.wikipedia.org/wiki/Glassblowing 12
