@@ -9,6 +9,7 @@ final class IconStore {
     private(set) var revision = 0
     /// The names of the icons on disk, so looking for a missing one costs nothing.
     private var files: Set<String>
+    @ObservationIgnored private var siteIcons: [String: Data] = [:]
     @ObservationIgnored private let memory = NSCache<NSString, NSImage>()
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let session: URLSession
@@ -58,7 +59,8 @@ final class IconStore {
 
     private func keep(_ image: NSImage, _ data: Data, for page: URL) async {
         let host = page.displayHost, section = section(of: page)
-        let shared = files.contains(name(host)) ? await Self.read(file(for: host)) : nil
+        var shared = siteIcons[host]
+        if shared == nil, files.contains(name(host)) { shared = await Self.read(file(for: host)) }
         // A site's front page decides its icon. Until that is seen, the first page does.
         let key = section == nil || shared == nil || shared == data ? host : section!
         memory.setObject(image, forKey: key as NSString)
@@ -66,6 +68,8 @@ final class IconStore {
             memory.removeObject(forKey: section as NSString)
             try? FileManager.default.removeItem(at: file(for: section))
         }
+        // Noted before writing, so pages of one site that arrive together agree on whose icon it is.
+        siteIcons[host] = key == host ? data : shared
         guard key != host || shared != data else { return }
         await Self.write(data, to: file(for: key))
         files.insert(name(key))
@@ -75,6 +79,7 @@ final class IconStore {
     func clear() {
         memory.removeAllObjects()
         files = []
+        siteIcons = [:]
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }

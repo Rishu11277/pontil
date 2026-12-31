@@ -17,9 +17,12 @@ enum DemoScene {
             }
             browser.addSpace(name: "Work", symbol: "briefcase", tint: .cobalt, isIsolated: false)
             browser.addSpace(name: "Reading", symbol: "book", tint: .moss, isIsolated: false)
-            for page in ["article.html", "calendar.html", "music.html"] { window.open(site.appending(path: page), in: .newTab) }
-            window.selectTab(at: 4)
             Task {
+                for name in ["article", "mail", "calendar", "music", "notes"] {
+                    let icon = site.appending(path: name == "article" ? "icon.svg" : "\(name).svg")
+                    _ = await browser.icons.fetch([icon], for: site.appending(path: "\(name).html"), remember: true)
+                }
+                for page in ["article.html", "calendar.html", "music.html"] { window.open(site.appending(path: page), in: .newTab) }
                 try? await Task.sleep(for: .seconds(3))
                 switch scene {
                 case "command":
