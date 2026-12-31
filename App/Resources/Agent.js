@@ -118,7 +118,10 @@ globalThis.pontilAgent ??= (() => {
       nodes = [];
       readable = new WeakMap();
       const items = [];
-      for (const node of all(root)) {
+      // The page's own content first, then its menus. Logos and skip links lead nowhere useful.
+      const isAside = (node) => Boolean(node.closest("header, nav, footer, aside, [role=navigation], [role=banner], [role=contentinfo]"));
+      const found = all(root).filter((node) => !/^(skip to|back to top)|\blogo\b/i.test(nameOf(node))), aside = found.filter(isAside);
+      for (const node of [...found.filter((node) => !isAside(node)), ...aside]) {
         if (items.length >= most) break;
         if (node.disabled || node.getAttribute("aria-disabled") === "true" || node.type === "hidden" || node.type === "file" || !isShown(node) || !canRead(node)) continue;
         const kind = kindOf(node), name = nameOf(node), href = node instanceof HTMLAnchorElement ? node.href : "";
