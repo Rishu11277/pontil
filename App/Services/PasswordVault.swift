@@ -15,7 +15,10 @@ nonisolated struct LoginSite: Equatable, Sendable {
         self.init(host: origin.host)
     }
 
-    init(host: String) { self.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host.lowercased() }
+    init(host: String) {
+        let name = host.lowercased()
+        self.host = name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
+    }
 
     /// A login saved for example.com also works on accounts.example.com, but never the other way around.
     func accepts(_ saved: String) -> Bool { host == saved || (saved.contains(".") && host.hasSuffix("." + saved)) }

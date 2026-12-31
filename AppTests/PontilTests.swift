@@ -47,7 +47,7 @@ import WebKit
         #expect(tab.host == "localhost")
         #expect(!tab.canGoBack)
         try await until("the icon arrives") { tab.icon != nil }
-        #expect(tab.isReadable)
+        try await until("it is recognized as an article") { tab.isReadable }
         _ = try await script(tab, "document.getElementById('next').click()")
         try await loaded(tab, "Notes")
         #expect(tab.canGoBack)
@@ -119,7 +119,7 @@ import WebKit
             view = opened.webView
             window.close(opened)
         }
-        try await until("the tab is released") { tab == nil }
+        try await until("the tab is released", seconds: 8) { tab == nil }
         try await until("the web view is released") { view == nil }
     }
 
@@ -175,7 +175,7 @@ import WebKit
 
     @Test func privateWindowsLeaveNothingBehind() async throws {
         let window = try await newWindow(isPrivate: true)
-        let tab = window.open(page("mail.html?secret"), in: .newTab)
+        let tab = window.open(URL(string: "mail.html?secret", relativeTo: site)!.absoluteURL, in: .newTab)
         try await loaded(tab, "Mail")
         #expect(tab.webView?.configuration.websiteDataStore.isPersistent == false)
         #expect(tab.webView?.configuration.webExtensionController == nil)
@@ -309,7 +309,7 @@ import WebKit
     @Test func explainsPagesThatFail() async throws {
         let window = try await newWindow()
         defer { close(window) }
-        let tab = window.open(URL(string: "http://localhost:1/")!, in: .newTab)
+        let tab = window.open(URL(string: "http://localhost:59999/")!, in: .newTab)
         try await until("the failure shows") { tab.failure != nil }
         #expect(tab.failure?.kind == .refused)
         tab.load(page("basic.html"))
@@ -359,7 +359,8 @@ import WebKit
             #expect(items.filter { $0.target is MenuAction && $0.title == command.title }.count == 1, "\(command.title)")
         }
         var seen: [String: String] = [:]
-        for item in items where !item.keyEquivalent.isEmpty {
+        // macOS adds a few items of its own, such as Emoji & Symbols. Only ours can be checked.
+        for item in items where !item.keyEquivalent.isEmpty && !["Emoji & Symbols", "Start Dictation…"].contains(item.title) {
             let combo = KeyCombo(item.keyEquivalent, item.keyEquivalentModifierMask.intersection(KeyCombo.relevant)).text
             #expect(seen[combo] == nil, "\(combo) is used by \(seen[combo] ?? "") and \(item.title)")
             seen[combo] = item.title

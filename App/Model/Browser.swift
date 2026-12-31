@@ -21,6 +21,8 @@ final class Browser {
 
     private(set) var windows: [WindowModel] = []
     private(set) var activeWindow: WindowModel?
+    /// Window models only point back weakly, so this is what keeps each controller alive.
+    @ObservationIgnored private var controllers: [UUID: BrowserWindowController] = [:]
 
     let downloads = DownloadCenter()
     let blocker: ContentBlocker
@@ -136,6 +138,7 @@ final class Browser {
 
     private func show(_ model: WindowModel, frame: NSRect?) {
         let controller = BrowserWindowController(model: model, frame: frame)
+        controllers[model.id] = controller
         model.controller = controller
         windows.append(model)
         if frame == nil, let previous = activeWindow?.controller?.window, let window = controller.window {
@@ -157,6 +160,8 @@ final class Browser {
         model.close()
         extensions.didClose(window: model)
         windows.removeAll { $0 === model }
+        // The window is still in the middle of closing. Let go once it is done.
+        Task { controllers[model.id] = nil }
         if activeWindow === model { activeWindow = windows.last }
         scheduleSave()
     }
