@@ -180,7 +180,8 @@ import WebKit
         #expect(tab.webView?.configuration.websiteDataStore.isPersistent == false)
         #expect(tab.webView?.configuration.webExtensionController == nil)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(try await browser.database.recentHistory(limit: 500).allSatisfy { !$0.url.absoluteString.contains("secret") })
+        let remembered = try await browser.database.recentHistory(limit: 500)
+        #expect(!remembered.contains { $0.url.absoluteString.contains("secret") })
         close(window)
         #expect(!window.canReopenTab)
     }
@@ -211,9 +212,12 @@ import WebKit
         let tab = window.open(page("article.html"), in: .newTab)
         try await loaded(tab, "How glass learned to hold light")
         let display = "return getComputedStyle(document.getElementById('ad')).display"
-        try await until("the ad is hidden") { try! await script(tab, display) as? String == "none" }
+        try await until("the ad is hidden") { (try? await script(tab, display)) as? String == "none" }
         tab.toggleBlockingForSite()
-        try await until("the ad returns on allowed sites") { !tab.isLoading && (try? await script(tab, display)) as? String == "block" }
+        try await until("the ad returns on allowed sites") {
+            if tab.isLoading { return false }
+            return (try? await script(tab, display)) as? String == "block"
+        }
         #expect(browser.settings.allowedSites == ["localhost"])
     }
 
@@ -262,7 +266,10 @@ import WebKit
         #expect(await vault.offerToSave(login) == nil)
         var changed = login
         changed.password = "second"
-        guard case .save(_, let isUpdate)? = await vault.offerToSave(changed)?.kind else { return #expect(Bool(false), "should offer an update") }
+        guard case .save(_, let isUpdate)? = await vault.offerToSave(changed)?.kind else {
+            Issue.record("It should offer an update")
+            return
+        }
         #expect(isUpdate)
         for saved in vault.logins { await vault.remove(saved) }
         #expect(vault.logins.isEmpty)
@@ -381,7 +388,8 @@ import WebKit
         #expect(item.name == "Marker")
         let info: [ExtensionInfo] = try await browser.database.load(.extensionInfo)
         let parts: [ExtensionPart] = try await browser.database.load(.extensionPart)
-        #expect(ExtensionPart.join(parts, for: try #require(info.first)) != nil)
+        let saved = try #require(info.first)
+        #expect(ExtensionPart.join(parts, for: saved) != nil)
 
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
