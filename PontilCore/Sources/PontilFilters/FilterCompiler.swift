@@ -198,7 +198,25 @@ public struct FilterCompiler {
         ":others(", ":remove(", ":remove-attr(", ":remove-class(", ":style(", ":upward(", ":nth-ancestor(", ":watch-attr", ":xpath(",
         ":shadow(", ":if(", ":if-not(",
     ]
-    private static func isSmart(_ text: String) -> Bool { text.contains(":") && smartParts.contains(where: text.contains) }
+    private static func isSmart(_ text: String) -> Bool {
+        text.contains(":") && (smartParts.contains(where: text.contains) || hasNestedHas(text))
+    }
+
+    /// CSS does not allow `:has()` inside `:has()`.
+    private static func hasNestedHas(_ text: String) -> Bool {
+        var rest = Substring(text)
+        while let outer = rest.range(of: ":has(") {
+            var depth = 1
+            var index = outer.upperBound
+            while index < rest.endIndex, depth > 0 {
+                if rest[index] == "(" { depth += 1 } else if rest[index] == ")" { depth -= 1 }
+                else if rest[index] == ":", rest[index...].hasPrefix(":has(") { return true }
+                index = rest.index(after: index)
+            }
+            rest = rest[outer.upperBound...]
+        }
+        return false
+    }
 
     /// A selector must not be able to end its own rule and start another.
     private static func isSafe(_ text: String) -> Bool {
@@ -305,8 +323,10 @@ public struct FilterCompiler {
     private func address(_ filter: NetworkFilter) -> String { filter.host?.isWhole == true ? "" : AddressPattern.full(filter) }
 
     private mutating func addStop(_ filter: NetworkFilter) -> Bool {
-        guard let hosts = pageHosts(for: filter) else { return false }
-        return add(.stop, address(filter), hosts)
+        if let hosts = pageHosts(for: filter) { return add(.stop, address(filter), hosts) }
+        // Such as `||fake-bank-*.example^`. These are few, and checked for every page.
+        guard filter.pattern.hasPrefix("||"), filter.pattern.count > 8, !filter.isEverything else { return false }
+        return add(.stop, AddressPattern.full(filter), .init(included: ["*"], excluded: filter.destinations.excluded))
     }
 
     private mutating func addAddressRule(_ filter: NetworkFilter) -> Bool {

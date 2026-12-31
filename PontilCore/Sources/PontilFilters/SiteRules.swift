@@ -119,9 +119,14 @@ public enum SiteLookup {
         return result
     }
 
+    /// A few hundred expressions are checked for every page, so they are only read once. `NSCache` is safe to share.
+    nonisolated(unsafe) private static let expressions = NSCache<NSString, NSRegularExpression>()
+
     static func matchesAddress(_ expression: String, _ url: String) -> Bool {
         guard !expression.isEmpty else { return true }
-        guard let regex = try? NSRegularExpression(pattern: expression, options: [.caseInsensitive]) else { return false }
+        let key = expression as NSString
+        guard let regex = expressions.object(forKey: key) ?? (try? NSRegularExpression(pattern: expression, options: [.caseInsensitive])) else { return false }
+        expressions.setObject(regex, forKey: key)
         return regex.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) != nil
     }
 
