@@ -21,7 +21,8 @@ globalThis.pontilAgent ??= (() => {
     const by = node.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ");
     const isButton = node instanceof HTMLInputElement && ["submit", "button", "reset", "image"].includes(node.type);
     // What the person sees comes first. A label that only a machine reads must not hide what a button really says.
-    const seen = isField(node) || isButton || node instanceof HTMLSelectElement ? "" : clean(node.innerText, kindOf(node) === "row" ? 130 : 70);
+    const heading = node instanceof HTMLAnchorElement ? node.querySelector("h1, h2, h3, h4, .title") : null;
+    const seen = isField(node) || isButton || node instanceof HTMLSelectElement ? "" : clean(heading?.innerText) || clean(node.innerText, kindOf(node) === "row" ? 130 : 70);
     if (seen.length > 1) return seen;
     return clean(node.getAttribute("aria-label")) || clean(by) || clean([...(node.labels ?? [])].map((label) => label.innerText).join(" "))
       || (isButton ? clean(node.value || node.alt) : "") || clean(node.placeholder) || (isField(node) ? "" : clean(node.innerText)) || clean(node.title)
@@ -112,26 +113,31 @@ globalThis.pontilAgent ??= (() => {
   };
 
   return {
-    // What a search page found. Engines differ, but a result is always a link with a heading that leads to another site.
+    // What a search page found. Engines differ, but a result is always a link with a heading that leads to another site,
+    // either directly or through the engine's own redirect.
     results(most, limit) {
       const own = location.hostname.split(".").slice(-2).join(".");
       const root = document.querySelector("#results, #search, #b_results, main, [role=main]") ?? document.body;
-      const links = [], seen = new Set();
-      const titleOf = (node) => node.querySelector("h1, h2, h3, h4, [class*=title]") ?? (node.closest("h1, h2, h3, h4") ? node : null);
-      const addressOf = (node) => node.href.split("#")[0];
-      const isResult = (node) => /^https?:$/.test(node.protocol) && !`.${node.hostname}`.endsWith(`.${own}`) && Boolean(titleOf(node));
+      const headingOf = (node) => node.querySelector("h1, h2, h3, h4, .title, [class*=title]") ?? (node.closest("h1, h2, h3, h4") ? node : null);
+      const isOwn = (node) => `.${node.hostname}`.endsWith(`.${own}`);
+      const addressOf = (node) => isOwn(node) ? node.href : node.href.split("#")[0];
+      const isResult = (node) => /^https?:$/.test(node.protocol) && (!isOwn(node) || /^\/(go|url|ck|l)\b/.test(node.pathname)) && clean(headingOf(node)?.innerText).length > 2;
       const candidates = [...(root?.querySelectorAll("a[href]") ?? [])].filter(isResult);
+      const links = [], seen = new Set();
       for (const node of candidates) {
         if (links.length >= most) break;
-        const url = addressOf(node), title = clean(titleOf(node).innerText, 110);
-        if (title.length < 3 || seen.has(url)) continue;
+        const url = addressOf(node), title = clean(headingOf(node).innerText, 110);
+        if (seen.has(url)) continue;
         // The words around the link, up to where the next result starts.
         let box = node;
         while (box.parentElement && box.parentElement !== root && !candidates.some((other) => addressOf(other) !== url && box.parentElement.contains(other))) box = box.parentElement;
+        // A redirect hides where it leads, but the site is written above the title.
+        const shown = box.innerText.match(/(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=\s*[›/\n]|\s*$)/im);
+        const site = (isOwn(node) ? shown?.[1] ?? "" : node.hostname).toLowerCase().replace(/^www\./, "");
         const text = clean(box.innerText.replace(node.innerText, " "), 320);
-        if (/^(ad|sponsored)\b/i.test(text) || node.closest("[data-type=ad]")) continue;
+        if (!site || /^(ad|sponsored)\b/i.test(text) || node.closest("[data-type=ad]")) continue;
         seen.add(url);
-        links.push({ title, url, text });
+        links.push({ title, url, site, text });
       }
       return { links, text: (root?.innerText ?? "").trim().slice(0, limit), isReady: document.readyState !== "loading" };
     },

@@ -18,13 +18,11 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "PontilFilters", targets: ["PontilFilters"]),
-        .executable(name: "filter-tool", targets: ["filter-tool"]),
     ] + macProducts,
     targets: [
         // Only needs Foundation, so it also builds and runs on Linux. Reading lists takes many small steps on text,
         // which are twenty times slower without optimization.
         .target(name: "PontilFilters", swiftSettings: [.unsafeFlags(["-O"])]),
-        .executableTarget(name: "filter-tool", dependencies: ["PontilFilters"]),
         .testTarget(name: "PontilFiltersTests", dependencies: ["PontilFilters"]),
     ] + macTargets,
     swiftLanguageModes: [.v6]

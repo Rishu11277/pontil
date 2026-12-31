@@ -17,8 +17,11 @@ public struct Connection: Identifiable, Sendable {
             id: "suggestions", name: "Search suggestions", reason: "Sends what you type to your search engine while you type. You can turn this off in General.",
             servers: ["search.brave.com", "suggestqueries.google.com", "api.bing.com", "www.startpage.com", "ac.ecosia.org", "kagi.com", "duckduckgo.com"]),
         .init(
-            id: "updates", name: "Updates", reason: "Asks GitHub once a day for the newest version number. You can turn this off in General.",
-            servers: ["api.github.com", "github.com"]),
+            id: "updates", name: "Updates", reason: "Asks GitHub once a day for the newest version and downloads it. Sends nothing about you. You can turn this off in General.",
+            servers: ["github.com", "release-assets.githubusercontent.com"]),
+        .init(
+            id: "assistant", name: "Assistant", reason: "Only when you ask it something that needs the web. It searches with your search engine and may read up to three of the results.",
+            servers: ["Your search engine", "The pages it reads"]),
         .init(
             id: "extensions", name: "Extension stores", reason: "Downloads extensions you add from Chrome's and Firefox's stores, and asks once a day for newer versions of them.",
             servers: ["addons.mozilla.org", "clients2.google.com", "clients2.googleusercontent.com"]),

@@ -13,9 +13,15 @@ final class Assistant {
         var text: String
         var symbol = ""
         /// The pages an answer comes from.
-        var sources: [URL] = []
+        var sources: [Source] = []
         /// The request behind an answer that came from the model alone, so it can be checked on the web.
         var unchecked: String?
+    }
+
+    struct Source: Hashable {
+        var url: URL
+        var site: String
+        init(url: URL, site: String? = nil) { (self.url, self.site) = (url, site ?? url.displayHost) }
     }
 
     /// A question that waits for the person before the assistant goes on.

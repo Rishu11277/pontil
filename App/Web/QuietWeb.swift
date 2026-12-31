@@ -6,8 +6,11 @@ import WebKit
 enum QuietWeb {
     struct Link: Sendable {
         var title: String
+        /// Often the search engine's own redirect. `site` is where it leads.
         var url: URL
+        var site: String
         var text: String
+        var source: Assistant.Source { .init(url: url, site: site) }
     }
 
     struct Results: Sendable {
@@ -18,9 +21,9 @@ enum QuietWeb {
         var isSuspicious: Bool
 
         /// The results an answer most likely comes from.
-        func best(for answer: String) -> [URL] {
-            let ranked = links.enumerated().map { (index: $0.offset, url: $0.element.url, score: Passages.shared(answer, "\($0.element.title) \($0.element.text)")) }
-            return ranked.filter { $0.score > 1 }.sorted { $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score }.prefix(3).map(\.url)
+        func best(for answer: String) -> [Assistant.Source] {
+            let ranked = links.enumerated().map { (index: $0.offset, source: $0.element.source, score: Passages.shared(answer, "\($0.element.title) \($0.element.text)")) }
+            return ranked.filter { $0.score > 1 }.sorted { $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score }.prefix(3).map(\.source)
         }
     }
 
@@ -41,19 +44,19 @@ enum QuietWeb {
             let title = AgentRules.cleaned(link.title), detail = AgentRules.cleaned(link.text)
             if title.isSuspicious || detail.isSuspicious { isSuspicious = true }
             guard !title.isSuspicious, let url = URL(string: link.url), url.isWeb else { return nil }
-            return Link(title: title.text, url: url, text: detail.text)
+            return Link(title: title.text, url: url, site: link.site, text: detail.text)
         }
         return Results(address: address, links: links, text: text.text, isSuspicious: isSuspicious)
     }
 
     /// Reads several pages at the same time. Sites don't get the person's cookies, so they see a stranger.
-    static func read(_ addresses: [URL]) async -> [(url: URL, text: String)] {
+    static func read(_ links: [Link]) async -> [(source: Assistant.Source, text: String)] {
         let store = WKWebsiteDataStore.nonPersistent()
-        let jobs = addresses.map { address in Task { await read(address, store: store) } }
+        let jobs = links.map { link in Task { await read(link, store: store) } }
         return await withTaskCancellationHandler {
-            var result: [(url: URL, text: String)] = []
-            for (address, job) in zip(addresses, jobs) {
-                if let text = await job.value { result.append((address, text)) }
+            var result: [(source: Assistant.Source, text: String)] = []
+            for job in jobs {
+                if let page = await job.value { result.append(page) }
             }
             return result
         } onCancel: {
@@ -61,20 +64,20 @@ enum QuietWeb {
         }
     }
 
-    private static func read(_ address: URL, store: WKWebsiteDataStore) async -> String? {
-        let page = await QuietPage(address, store: store)
+    private static func read(_ link: Link, store: WKWebsiteDataStore) async -> (source: Assistant.Source, text: String)? {
+        let page = await QuietPage(link.url, store: store)
         var text = ""
-        await page.load(address, seconds: 7) {
+        await page.load(link.url, seconds: 7) {
             guard let latest = await page.run("text(120000)", as: Text.self) else { return false }
             text = latest.text
             return latest.isReady && text.count > 700
         }
         guard text.count > 80 else { return nil }
-        return await AgentRules.cleanedPage(text).text
+        return (.init(url: page.address ?? link.url, site: link.site), await AgentRules.cleanedPage(text).text)
     }
 
     private struct Answer: Decodable {
-        struct Entry: Decodable { var title: String, url: String, text: String }
+        struct Entry: Decodable { var title: String, url: String, site: String, text: String }
         var links: [Entry]
         var text: String
         var isReady: Bool
@@ -91,6 +94,8 @@ private final class QuietPage: NSObject, WKNavigationDelegate {
     private let view: WKWebView
     private var isShown = false
     private var isBroken = false
+    /// Where it ended up, after any redirect.
+    var address: URL? { view.url }
 
     init(_ address: URL, store: WKWebsiteDataStore) async {
         let configuration = WKWebViewConfiguration()

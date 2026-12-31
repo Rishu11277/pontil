@@ -528,15 +528,15 @@ struct AssistantPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(text).textSelection(.enabled).lineSpacing(3)
                 ForEach(message.sources, id: \.self) { source in
-                    Button { window.open(source, in: .newTab) } label: {
+                    Button { window.open(source.url, in: .newTab) } label: {
                         HStack(spacing: Theme.inset) {
-                            AddressIcon(url: source)
-                            Text(source.displayHost).lineLimit(1)
+                            AddressIcon(url: URL(string: "https://\(source.site)") ?? source.url)
+                            Text(source.site).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, Theme.inset).frame(height: Theme.control)
                     }
-                    .buttonStyle(RowButtonStyle(rest: Theme.rest)).help(source.absoluteString)
+                    .buttonStyle(RowButtonStyle(rest: Theme.rest)).help(source.site)
                 }
                 if let request = message.unchecked, message.id == window.assistant.messages.last?.id, !window.assistant.isAnswering {
                     Button("Look It Up", systemImage: "magnifyingglass") { window.assistant.lookUp(request, in: window) }.buttonStyle(.standard)

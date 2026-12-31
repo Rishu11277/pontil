@@ -3,7 +3,7 @@ import os
 app = defines["app"]
 files = [app]
 symlinks = {"Applications": "/Applications"}
-background = os.path.join(defines["scripts"], "dmg-background.png")
+background = os.path.join(defines["here"], "background.png")
 window_rect = ((240, 180), (660, 440))
 icon_size = 128
 text_size = 13

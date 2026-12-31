@@ -49,7 +49,12 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 **Everyday tools**
 - Reader, passwords with Touch ID, resumable downloads, PDF export, web inspector
 - Extensions from the Chrome Web Store, web extensions made for Safari, or a folder, `.zip` or `.crx`
-- An assistant that searches, reads, clicks and fills in forms with Apple Intelligence, on your Mac. It asks before anything that sends, buys or deletes, and never touches passwords or card numbers.
+- Updates itself. Every new version has to carry the developer's signature, or Pontil refuses it
+
+**An assistant that stays on your Mac**
+- Runs on Apple Intelligence. It answers from what it knows, and searches the web out of sight when it needs to
+- Uses websites for you: it reads, clicks, fills in forms, and writes email and Teams messages
+- Shows you every message before it goes out, asks before anything that buys or deletes, and never touches passwords or card numbers
 - Shortcuts actions, a Services menu item and imports from Safari, Chrome, Arc, Brave, Edge and Firefox
 
 <img src="docs/images/more.jpg" alt="Search suggestions, dark mode, split view and settings">
@@ -60,7 +65,7 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 2. Open it once and click **Done** when macOS says it can't check the app.
 3. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
 
-Steps 2 and 3 are needed because the app isn't notarized, which takes a paid Apple developer account.
+You only do this once. Steps 2 and 3 are needed because the app isn't notarized, which takes a paid Apple developer account.
 
 ## Shortcuts
 
@@ -94,7 +99,13 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 | `server` | The sync server, a Cloudflare Worker with a D1 database |
 | `AppTests` | Tests that drive real windows and pages |
 
-`scripts/xcode.sh` builds Pontil with Xcode and opens it. `scripts/check.sh` runs the tests that need no windows. To publish a new version, raise `MARKETING_VERSION` in the project, run `scripts/release.sh` and attach the two files from `build/release` to a new release.
+| Script | What it does |
+|---|---|
+| `scripts/build.sh` | Builds Pontil with Xcode, puts it in Applications and opens it |
+| `scripts/test.sh` | Tests the core, then drives real windows |
+| `scripts/release.sh` | Makes the disk image and the signed update file. With `try`, it also tests the update |
+
+To publish a new version, raise `MARKETING_VERSION` in the project, run `scripts/release.sh try`, and attach the two files from the new folder on the Desktop to a release named after the version, such as `v1.0.1`.
 
 ## License
 

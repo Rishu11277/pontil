@@ -31,7 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             open(pendingURLs)
             pendingURLs = []
             NSApp.activate()
-            DemoScene.runIfRequested()
         }
     }
 

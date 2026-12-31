@@ -68,16 +68,11 @@ final class GlobalShortcut {
     }
 }
 
-/// Lets automated checks run a debug build against a throwaway folder. Release builds ignore it.
+/// Lets the window tests run a debug build in a folder of their own. Release builds ignore it.
 nonisolated enum Demo {
     #if DEBUG
         static let dataFolder = ProcessInfo.processInfo.environment["PONTIL_DEMO"].map { URL(filePath: $0, directoryHint: .isDirectory) }
-        static let scene = ProcessInfo.processInfo.environment["PONTIL_SCENE"]
-        /// Most screenshots show a local page, so they don't need to download every filter list first.
-        static let skipsLists = scene.map { !["shield", "compare", "idle"].contains($0) } ?? false
     #else
         static let dataFolder: URL? = nil
-        static let scene: String? = nil
-        static let skipsLists = false
     #endif
 }

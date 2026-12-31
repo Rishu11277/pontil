@@ -82,7 +82,7 @@ final class Welcome {
 
     func offer(in window: WindowModel) {
         let key = "didWelcome"
-        guard Demo.dataFolder == nil || Demo.scene == "welcome", !UserDefaults.standard.bool(forKey: key) || Demo.scene == "welcome" else { return }
+        guard Demo.dataFolder == nil, !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
         target = window.id
     }

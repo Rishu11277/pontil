@@ -212,6 +212,17 @@ final class Tab: NSObject, Identifiable {
         view.pageZoom = zoom
         applyMute()
         observe(view)
+        // WebKit starts out white, which flashes in dark mode. The page appears once it has something to show.
+        view.alphaValue = 0
+        reveal(view, after: .milliseconds(1_500))
+    }
+
+    private func reveal(_ view: PontilWebView?, after delay: Duration) {
+        guard let view, view.alphaValue < 1 else { return }
+        Task {
+            try? await Task.sleep(for: delay)
+            view.alphaValue = 1
+        }
     }
 
     private func detach() {
@@ -309,6 +320,7 @@ final class Tab: NSObject, Identifiable {
         reader = nil
         if let new = webView?.url { arrive(at: new) }
         applyZoom()
+        reveal(webView, after: .milliseconds(60))
     }
 
     func didFinish() {
