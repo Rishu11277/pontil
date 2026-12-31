@@ -16,6 +16,10 @@ echo "Packing the disk image..."
 [ -x build/venv/bin/dmgbuild ] || { python3 -m venv build/venv && build/venv/bin/pip install -q dmgbuild; } > build/dmg.log 2>&1
 build/venv/bin/dmgbuild -s scripts/dmg/settings.py -D app="$APP" -D here=scripts/dmg Pontil "$DMG" >> build/dmg.log 2>&1
 hdiutil verify "$DMG" >> build/dmg.log 2>&1 || { echo "The disk image couldn't be made. See build/dmg.log."; exit 1; }
+mkdir -p build/disk && hdiutil attach -quiet -readonly -nobrowse -mountpoint build/disk "$DMG" || exit 1
+codesign --verify --deep --strict build/disk/Pontil.app; SIGNED=$?
+hdiutil detach -quiet build/disk
+[ $SIGNED = 0 ] || { echo "The app in the disk image isn't signed properly."; exit 1; }
 build/sign update "$DMG" "$VERSION" 26.0 "$OUT/update.json" || exit 1
 mkdir -p "$HOME/Desktop/Pontil $VERSION"; cp "$DMG" "$OUT/update.json" "$HOME/Desktop/Pontil $VERSION/"
 date > build/released
@@ -30,5 +34,5 @@ bash scripts/build.sh MARKETING_VERSION=0.9.9; built || exit 1
 echo "Pontil $(version) is open. Click Restart to Update in its sidebar when it shows up."
 for _ in $(seq 1 300); do [ "$(version)" = "$VERSION" ] && break; sleep 1; done
 sleep 4
-{ echo "version $(version)"; codesign --verify --deep --strict "$APP" && echo "signature fine"; echo "running: $(pgrep -xl Pontil)"; } | tee build/updated
+{ echo "version $(version)"; codesign --verify --deep --strict "$APP" && echo "signature fine"; echo "running: $(pgrep -xl Pontil)"; } 2>&1 | tee build/updated
 defaults delete app.pontil.Pontil updateFolder

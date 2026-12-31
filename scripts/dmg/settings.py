@@ -8,5 +8,4 @@ window_rect = ((240, 180), (660, 440))
 icon_size = 128
 text_size = 13
 icon_locations = {"Pontil.app": (180, 190), "Applications": (480, 190)}
-hide_extensions = ["Pontil.app"]
 format = "UDZO"
