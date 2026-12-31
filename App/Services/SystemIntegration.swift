@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import Observation
 import PontilCore
 
 enum DefaultBrowser {
@@ -66,59 +65,6 @@ final class GlobalShortcut {
         }
         let id = EventHotKeyID(signature: OSType(0x504F_4E54), id: 1)
         RegisterEventHotKey(UInt32(kVK_Space), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &hotKey)
-    }
-}
-
-/// Asks GitHub once a day whether a newer version exists. It never installs anything by itself.
-@Observable
-final class UpdateChecker {
-    static let shared = UpdateChecker()
-    private(set) var available: (version: String, page: URL)?
-
-    private struct Release: Decodable, Sendable {
-        var tag_name: String
-        var html_url: URL
-    }
-
-    private static var lastTry = Date.distantPast
-    static var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
-
-    static func check(isManual: Bool) async {
-        let defaults = UserDefaults.standard
-        if !isManual {
-            guard Demo.dataFolder == nil, Browser.shared.settings.checksForUpdates,
-                defaults.double(forKey: "lastUpdateCheck") < Date.now.timeIntervalSince1970 - 86_400, lastTry.timeIntervalSinceNow < -3_600
-            else { return }
-            lastTry = .now
-        }
-        var request = URLRequest(url: Links.latestRelease)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let result = try? await URLSession.shared.data(for: request)
-        let release = result.flatMap { try? JSONDecoder().decode(Release.self, from: $0.0) }
-        guard let release else {
-            if isManual { tell("Pontil couldn't check for updates.", "Check your connection and try again.") }
-            return
-        }
-        defaults.set(Date.now.timeIntervalSince1970, forKey: "lastUpdateCheck")
-        let version = release.tag_name.trimmingPrefix("v")
-        if String(version).compare(currentVersion, options: .numeric) == .orderedDescending {
-            shared.available = (String(version), release.html_url)
-            if isManual { shared.showDownload() }
-        } else if isManual {
-            tell("Pontil is up to date.", "You have version \(currentVersion).")
-        }
-    }
-
-    func showDownload() {
-        guard let available else { return }
-        (Browser.shared.regularWindow ?? Browser.shared.openWindow()).open(available.page, in: .newTab)
-    }
-
-    private static func tell(_ message: String, _ detail: String) {
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.informativeText = detail
-        alert.runModal()
     }
 }
 

@@ -157,7 +157,8 @@ public enum AgentRules {
 
     // MARK: What a request is about
 
-    public enum Hint { case page, browser }
+    /// `web` is something to look up, `browser` something to do on a site.
+    public enum Hint { case page, web, browser }
     public struct Topics: OptionSet, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
@@ -167,8 +168,22 @@ public enum AgentRules {
     /// Requests that say plainly what they need. The model decides about all others.
     public static func hint(_ request: String) -> Hint? {
         if request.firstMatch(of: /\b(?:this|the\s(?:open|current))\s(?:page|article|site|website|post|video|recipe|story|product)\b|^\s*summari[sz]e\s(?:this|it)\b/.ignoresCase()) != nil { return .page }
-        let plain = /\b[a-z0-9-]+\.(?:com|org|net|edu|gov|io|dev|app|ai|co|uk|de|in)\b|^\s*(?:please\s)?(?:open|go\sto|visit|search|look\sup|look\sfor|find\sme|check\smy|order|buy\sme|book\s(?:a|me)|send|reply\sto|log\sin|sign\sin)\b|\b(?:gmail|outlook|microsoft\steams|my\s(?:inbox|e-?mails?|calendar|account))\b|\b(?:search\sthe\sweb|on\sthe\sweb|online|latest|right\snow|breaking\snews|weather)\b/
-        return request.firstMatch(of: plain.ignoresCase()) != nil ? .browser : nil
+        let action = /\b[a-z0-9-]+\.(?:com|org|net|edu|gov|io|dev|app|ai|co|uk|de|in)\b|^\s*(?:please\s)?(?:open|go\sto|visit|check\smy|order|buy\sme|book\s(?:a|me)|send|reply\sto|log\sin|sign\sin)\b|\b(?:gmail|outlook|microsoft\steams|on\steams|my\s(?:inbox|e-?mails?|calendar|account))\b/
+        if request.firstMatch(of: action.ignoresCase()) != nil { return .browser }
+        let lookup = /^\s*(?:please\s)?(?:search|look\sup|look\sfor|find\sme|google)\b|\b(?:search\sthe\sweb|on\sthe\sweb|online|latest|right\snow|news|weather|forecast|the\scurrent|currently|who\swon)\b/
+        return request.firstMatch(of: lookup.ignoresCase()) != nil ? .web : nil
+    }
+
+    /// The words to search for, without “please look up” in front.
+    public static func searchWords(_ request: String) -> String {
+        let polite = /^\s*(?:(?:please|can\syou|could\syou|would\syou|hey|hi)[\s,]+)*(?:(?:search|look)\s(?:the\sweb\s|online\s)?(?:up|for)\s|google\s|find\sme\s|tell\sme\s)?/
+        return line(request.replacing(polite.ignoresCase(), with: "", maxReplacements: 1), limit: 180)
+    }
+
+    /// Whether an answer only says that the material doesn't have it.
+    public static func isEmptyAnswer(_ answer: String) -> Bool {
+        let start = answer.prefix(220)
+        return start.firstMatch(of: /^\W*not\sfound\b|\b(?:do|does|did)(?:\snot|n[’']t)\s(?:\w+\s)?(?:contain|provide|mention|hold|include|say|specify|have|answer|give|offer|list)\b|\bno\s(?:\w+\s)?(?:information|mention|details?)\b/.ignoresCase()) != nil
     }
 
     public static func topics(_ request: String) -> Topics {

@@ -80,7 +80,7 @@ enum MainMenu {
         NSApp.servicesMenu = servicesMenu
         return menu("Pontil", [
             system("About Pontil", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
-            MenuAction.item("Check for Updates…") { Task { await UpdateChecker.check(isManual: true) } },
+            MenuAction.item("Check for Updates…") { Task { await Updater.shared.check(isManual: true) } },
             .separator(),
             MenuAction.item(.settings) { SettingsWindow.show() },
             MenuAction.item("Make Pontil the Default Browser…", when: { !DefaultBrowser.isPontil }) { DefaultBrowser.request() },
@@ -250,6 +250,8 @@ enum MainMenu {
 
 enum Links {
     static let repository = URL(string: "https://github.com/Rishu11277/pontil")!
-    static let latestRelease = URL(string: "https://api.github.com/repos/Rishu11277/pontil/releases/latest")!
+    static let latestRelease = URL(string: "https://github.com/Rishu11277/pontil/releases/latest")!
+    /// Files here always belong to the newest release.
+    static let releases = URL(string: "https://github.com/Rishu11277/pontil/releases/latest/download/")!
     static let syncServer = URL(string: "https://pontil-sync.anoni69035-2ea.workers.dev")!
 }

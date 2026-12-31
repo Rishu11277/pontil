@@ -112,6 +112,36 @@ globalThis.pontilAgent ??= (() => {
   };
 
   return {
+    // What a search page found. Engines differ, but a result is always a link with a heading that leads to another site.
+    results(most, limit) {
+      const own = location.hostname.split(".").slice(-2).join(".");
+      const root = document.querySelector("#results, #search, #b_results, main, [role=main]") ?? document.body;
+      const links = [], seen = new Set();
+      const titleOf = (node) => node.querySelector("h1, h2, h3, h4, [class*=title]") ?? (node.closest("h1, h2, h3, h4") ? node : null);
+      const addressOf = (node) => node.href.split("#")[0];
+      const isResult = (node) => /^https?:$/.test(node.protocol) && !`.${node.hostname}`.endsWith(`.${own}`) && Boolean(titleOf(node));
+      const candidates = [...(root?.querySelectorAll("a[href]") ?? [])].filter(isResult);
+      for (const node of candidates) {
+        if (links.length >= most) break;
+        const url = addressOf(node), title = clean(titleOf(node).innerText, 110);
+        if (title.length < 3 || seen.has(url)) continue;
+        // The words around the link, up to where the next result starts.
+        let box = node;
+        while (box.parentElement && box.parentElement !== root && !candidates.some((other) => addressOf(other) !== url && box.parentElement.contains(other))) box = box.parentElement;
+        const text = clean(box.innerText.replace(node.innerText, " "), 320);
+        if (/^(ad|sponsored)\b/i.test(text) || node.closest("[data-type=ad]")) continue;
+        seen.add(url);
+        links.push({ title, url, text });
+      }
+      return { links, text: (root?.innerText ?? "").trim().slice(0, limit), isReady: document.readyState !== "loading" };
+    },
+
+    // The words of a page that nobody looks at.
+    text(limit) {
+      const root = document.querySelector("article, main, [role=main]"), text = (root?.innerText ?? "").trim();
+      return { text: (text.length > 400 ? text : document.body?.innerText ?? "").trim().slice(0, limit), isReady: document.readyState !== "loading" };
+    },
+
     look(limit, most) {
       const dialog = [...document.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]")].filter((node) => node.getBoundingClientRect().height > 40 && getComputedStyle(node).visibility !== "hidden").pop();
       const root = dialog ?? document.body ?? document.documentElement;

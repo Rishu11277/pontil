@@ -258,8 +258,10 @@ private struct GeneralSettings: View {
                 SwitchRow("Ask where to save each file", isOn: $browser.settings.asksWhereToSave)
             }
             Section("Updates") {
-                SwitchRow("Check for updates every day", isOn: $browser.settings.checksForUpdates)
-                SettingRow("Check now", "You have version \(UpdateChecker.currentVersion)") { Button("Check Now") { Task { await UpdateChecker.check(isManual: true) } }.buttonStyle(.standard) }
+                SwitchRow("Update Pontil automatically", "Looks once a day and installs new versions when you quit", isOn: $browser.settings.checksForUpdates)
+                SettingRow("Version", Updater.shared.status) {
+                    Button(Updater.shared.offer ?? "Check Now") { Task { await Updater.shared.check(isManual: true) } }.buttonStyle(.standard)
+                }
             }
             Section { ResetRow() }
         }

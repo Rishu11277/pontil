@@ -23,8 +23,8 @@ struct Sidebar: View {
                 SpaceTitle(window: window, isHovered: isHovered)
                 TabList(window: window)
             }
-            if let update = UpdateChecker.shared.available, !window.isPrivate {
-                Button("Get Pontil \(update.version)") { UpdateChecker.shared.showDownload() }.buttonStyle(.wideMain)
+            if let offer = Updater.shared.offer, !window.isPrivate {
+                Button(offer) { Updater.shared.act() }.buttonStyle(.wideMain)
             }
             SidebarFooter(window: window)
         }

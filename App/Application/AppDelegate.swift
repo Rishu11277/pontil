@@ -72,8 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "Quitting now stops \(active == 1 ? "it" : "them")."
             alert.addButton(withTitle: "Keep Downloading")
             alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
-            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
-        } else if browser.settings.confirmsQuit {
+            if alert.runModal() == .alertFirstButtonReturn {
+                Updater.shared.cancelRestart()
+                return .terminateCancel
+            }
+        } else if browser.settings.confirmsQuit, !Updater.shared.restarts {
             let alert = NSAlert()
             alert.messageText = "Quit Pontil?"
             alert.informativeText = "You can turn this question off in Settings."
@@ -83,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Task {
             await browser.finish()
-            sender.reply(toApplicationShouldTerminate: true)
+            sender.reply(toApplicationShouldTerminate: Updater.shared.finish())
         }
         return .terminateLater
     }

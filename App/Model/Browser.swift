@@ -192,7 +192,10 @@ final class Browser {
     private func restoreSession() {
         guard let data = try? Data(contentsOf: sessionFile), let session = try? JSONDecoder().decode(Session.self, from: data)
         else { return }
-        guard settings.startup == .restore else {
+        // After an update, the windows always come back.
+        let isUpdated = UserDefaults.standard.bool(forKey: "opensAfterUpdate")
+        UserDefaults.standard.removeObject(forKey: "opensAfterUpdate")
+        guard settings.startup == .restore || isUpdated else {
             // Starting fresh still offers the last window from the Dock icon.
             closedWindows = session.windows.filter { !$0.tabs.isEmpty }
             return
@@ -233,7 +236,7 @@ final class Browser {
 
     /// Pontil itself and extensions from the Chrome Web Store, each once a day at most.
     private func checkForUpdates() async {
-        await UpdateChecker.check(isManual: false)
+        await Updater.shared.check(isManual: false)
         await extensions.updateFromStore()
     }
 

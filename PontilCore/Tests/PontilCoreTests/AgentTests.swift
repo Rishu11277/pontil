@@ -98,9 +98,23 @@ struct AgentTests {
         #expect(Passages.split(String(repeating: "玻", count: 1_000), tokens: 100).allSatisfy { Passages.tokens($0) <= 101 })
     }
 
+    @Test func findsTheSearchWords() {
+        #expect(AgentRules.searchWords("Please look up train times to Duluth") == "train times to Duluth")
+        #expect(AgentRules.searchWords("Can you search for glass schools") == "glass schools")
+        #expect(AgentRules.searchWords("Search the web for glass schools") == "glass schools")
+        #expect(AgentRules.searchWords("Who won the last race?") == "Who won the last race?")
+        #expect(Passages.shared("The recipe needs flour", "Flour and recipes for bread") == 2)
+    }
+
+    @Test func noticesAnswersThatSayNothing() {
+        for answer in ["NOT FOUND", "Not found.", "The material does not contain the price.", "The results don't mention an opening date.", "There is no information about that."] { #expect(AgentRules.isEmptyAnswer(answer), "\(answer)") }
+        for answer in ["Kimi Antonelli won the 2026 title.", "It opens at 9 and closes at 5.", "No, it is closed on Mondays."] { #expect(!AgentRules.isEmptyAnswer(answer), "\(answer)") }
+    }
+
     @Test func knowsWhatARequestNeeds() {
         for request in ["Summarize this page", "What does this article say about cost?"] { #expect(AgentRules.hint(request) == .page, "\(request)") }
-        for request in ["Open example.com", "Search for glass schools", "Check my email", "What's the weather tomorrow?", "Send Maya a note in Gmail"] { #expect(AgentRules.hint(request) == .browser, "\(request)") }
+        for request in ["Open example.com", "Check my email", "Send Maya a note in Gmail", "Ask Leo on Teams", "Look for the invoice in my inbox"] { #expect(AgentRules.hint(request) == .browser, "\(request)") }
+        for request in ["Search for glass schools", "What's the weather tomorrow?", "Look up train times", "Who won the last race?"] { #expect(AgentRules.hint(request) == .web, "\(request)") }
         for request in ["Explain how rainbows form", "Write a thank-you note to my teacher", "What is 15% of 80?", "Should I rent or own?"] { #expect(AgentRules.hint(request) == nil, "\(request)") }
         #expect(AgentRules.topics("Ask the team on Teams, wait for replies, then email a summary") == [.mail, .chat, .waiting])
         #expect(AgentRules.topics("Find a pancake recipe") == [])

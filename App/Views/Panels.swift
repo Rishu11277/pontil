@@ -444,7 +444,7 @@ struct AssistantPanel: View {
     @FocusState private var isFocused: Bool
 
     private static let ideas = [
-        "Explain how glass is blown", "What's the weather this weekend?", "Ask my team on Teams when they're free, wait for their replies, then email everyone a summary",
+        "Explain how rainbows form", "What's in the news today?", "Ask my team on Teams when they're free, wait for their replies, then email everyone a summary",
     ]
 
     var body: some View {

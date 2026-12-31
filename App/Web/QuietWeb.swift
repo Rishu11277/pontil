@@ -1,0 +1,148 @@
+import PontilCore
+import WebKit
+
+/// Searches and reads pages out of sight, so that the assistant can answer without opening a tab. It uses the same engine
+/// and ad blocking as a tab, but leaves out pictures, fonts and video, which only cost time.
+enum QuietWeb {
+    struct Link: Sendable {
+        var title: String
+        var url: URL
+        var text: String
+    }
+
+    struct Results: Sendable {
+        var address: URL
+        var links: [Link]
+        var text: String
+        /// Whether a page tried to talk to the assistant. Those words are already gone from `text`.
+        var isSuspicious: Bool
+
+        /// The results an answer most likely comes from.
+        func best(for answer: String) -> [URL] {
+            let ranked = links.enumerated().map { (index: $0.offset, url: $0.element.url, score: Passages.shared(answer, "\($0.element.title) \($0.element.text)")) }
+            return ranked.filter { $0.score > 1 }.sorted { $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score }.prefix(3).map(\.url)
+        }
+    }
+
+    /// Looks something up with the person's own search engine.
+    static func search(_ words: String, in window: WindowModel) async -> Results? {
+        let address = Browser.shared.settings.searchURL(for: words)
+        let page = await QuietPage(address, store: WebSetup.store(for: window.spaceID, window: window))
+        var answer: Answer?
+        await page.load(address, seconds: 9) {
+            guard let latest = await page.run("results(12, 24000)", as: Answer.self) else { return false }
+            answer = latest
+            return latest.isReady && latest.links.count > 2
+        }
+        guard let answer, !answer.links.isEmpty else { return nil }
+        let text = await AgentRules.cleanedPage(answer.text)
+        var isSuspicious = text.isSuspicious
+        let links = answer.links.compactMap { link -> Link? in
+            let title = AgentRules.cleaned(link.title), detail = AgentRules.cleaned(link.text)
+            if title.isSuspicious || detail.isSuspicious { isSuspicious = true }
+            guard !title.isSuspicious, let url = URL(string: link.url), url.isWeb else { return nil }
+            return Link(title: title.text, url: url, text: detail.text)
+        }
+        return Results(address: address, links: links, text: text.text, isSuspicious: isSuspicious)
+    }
+
+    /// Reads several pages at the same time. Sites don't get the person's cookies, so they see a stranger.
+    static func read(_ addresses: [URL]) async -> [(url: URL, text: String)] {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let jobs = addresses.map { address in Task { await read(address, store: store) } }
+        return await withTaskCancellationHandler {
+            var result: [(url: URL, text: String)] = []
+            for (address, job) in zip(addresses, jobs) {
+                if let text = await job.value { result.append((address, text)) }
+            }
+            return result
+        } onCancel: {
+            for job in jobs { job.cancel() }
+        }
+    }
+
+    private static func read(_ address: URL, store: WKWebsiteDataStore) async -> String? {
+        let page = await QuietPage(address, store: store)
+        var text = ""
+        await page.load(address, seconds: 7) {
+            guard let latest = await page.run("text(120000)", as: Text.self) else { return false }
+            text = latest.text
+            return latest.isReady && text.count > 700
+        }
+        guard text.count > 80 else { return nil }
+        return await AgentRules.cleanedPage(text).text
+    }
+
+    private struct Answer: Decodable {
+        struct Entry: Decodable { var title: String, url: String, text: String }
+        var links: [Entry]
+        var text: String
+        var isReady: Bool
+    }
+
+    private struct Text: Decodable {
+        var text: String
+        var isReady: Bool
+    }
+}
+
+/// A page without a window.
+private final class QuietPage: NSObject, WKNavigationDelegate {
+    private let view: WKWebView
+    private var isShown = false
+    private var isBroken = false
+
+    init(_ address: URL, store: WKWebsiteDataStore) async {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        configuration.applicationNameForUserAgent = WebSetup.agent
+        configuration.upgradeKnownHostsToHTTPS = true
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let blocker = Browser.shared.blocker
+        if blocker.blocks(on: address.displayHost) { blocker.apply(to: configuration.userContentController) }
+        if let list = await Self.light.value { configuration.userContentController.add(list) }
+        view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1_100, height: 1_800), configuration: configuration)
+        super.init()
+        view.navigationDelegate = self
+    }
+
+    /// Leaves out everything that isn't words. Made once.
+    private static let light = Task<WKContentRuleList?, Never> {
+        let rules = #"[{"trigger":{"url-filter":".*","resource-type":["image","media","font","ping"]},"action":{"type":"block"}}]"#
+        return try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "Pontil.quiet", encodedContentRuleList: rules)
+    }
+
+    /// Loads an address and asks again and again whether there is enough, instead of waiting for every last script.
+    func load(_ address: URL, seconds: Double, until isEnough: () async -> Bool) async {
+        view.load(URLRequest(url: address, timeoutInterval: seconds))
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline, !isBroken, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(80))
+            if isShown, await isEnough() { break }
+        }
+        view.stopLoading()
+    }
+
+    func run<Value: Decodable>(_ call: String, as type: Value.Type) async -> Value? {
+        let answer = try? await view.callAsyncJavaScript("\(WebSetup.agentScript)\nreturn pontilAgent.\(call);", arguments: [:], in: nil, contentWorld: WebSetup.world)
+        guard let answer, JSONSerialization.isValidJSONObject(answer), let data = try? JSONSerialization.data(withJSONObject: answer) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.request.url?.isWeb == true || action.targetFrame?.isMainFrame == false ? .allow : .cancel
+    }
+
+    /// Nothing is ever downloaded from here.
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        guard response.isForMainFrame else { return response.canShowMIMEType ? .allow : .cancel }
+        let isText = response.response.mimeType.map { $0.hasPrefix("text/") || $0.hasSuffix("xhtml+xml") } ?? false
+        if !isText { isBroken = true }
+        return isText ? .allow : .cancel
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { isShown = true }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { isBroken = true }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { isBroken = true }
+}

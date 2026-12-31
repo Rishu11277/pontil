@@ -7,6 +7,7 @@ enum WebSetup {
     /// Pontil's scripts run apart from the page's own, so pages cannot read or interfere with them.
     static let world = WKContentWorld.world(name: "Pontil")
     static let readability = resource("Readability")
+    static let agentScript = resource("Agent")
     private static let bridge = ScriptBridge()
     private static let pageScript = WKUserScript(
         source: resource("Page"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
@@ -19,7 +20,7 @@ enum WebSetup {
     }
 
     /// Sites decide what to serve by this. Pontil runs Safari's engine, so it says so.
-    private static let agent: String = {
+    static let agent: String = {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         return "Version/\(version.majorVersion).\(version.minorVersion) Safari/605.1.15"
     }()
