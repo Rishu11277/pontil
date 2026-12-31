@@ -63,6 +63,12 @@ jobs:
           pgrep -x Pontil || { echo "::error::The release build crashed"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
           ls -la ~/Library/Application\ Support/Pontil
           osascript -e 'tell application "Pontil" to quit'; sleep 4
+      - name: Keep the disk image with this run
+        uses: actions/upload-artifact@v5
+        with:
+          name: Pontil-${{ env.VERSION }}
+          path: dist/
+          retention-days: 90
       - name: Publish
         if: startsWith(github.ref, 'refs/tags/v')
         env:
