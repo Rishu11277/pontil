@@ -1,0 +1,32 @@
+name: Core
+on:
+  push:
+    paths: ["PontilCore/**", "server/**", ".github/workflows/core.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start a local sync server
+        working-directory: server
+        run: |
+          npm ci --no-fund --no-audit
+          npm run check
+          npm test
+          npx wrangler d1 migrations apply DB --local
+          nohup npx wrangler dev --port 8787 > /tmp/server.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:8787/v1/status && break; sleep 1; done
+      - name: Download the community filter lists
+        run: |
+          mkdir -p /tmp/lists
+          curl -sSfL -o /tmp/lists/easylist.txt https://easylist.to/easylist/easylist.txt
+          curl -sSfL -o /tmp/lists/easyprivacy.txt https://easylist.to/easylist/easyprivacy.txt
+      - name: Test
+        working-directory: PontilCore
+        env:
+          PONTIL_TEST_SERVER: http://localhost:8787
+          PONTIL_FILTER_LISTS: /tmp/lists
+        run: swift test 2>&1 | tee /tmp/test.log | grep -vE '^\[[0-9]+/' ; exit ${PIPESTATUS[0]}
