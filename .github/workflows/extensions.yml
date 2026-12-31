@@ -1,9 +1,7 @@
 # Loads popular extensions from the Chrome Web Store and reports which ones start.
 name: Extensions
+# Only when someone presses "Run workflow". Pontil is built and tested on a Mac with Xcode.
 on:
-  push:
-    branches: [next]
-    paths: ["compare/extensions/**", "App/Resources/Compat.js", "PontilCore/Sources/PontilCore/Extension*.swift", ".github/workflows/extensions.yml"]
   workflow_dispatch:
 permissions:
   contents: read

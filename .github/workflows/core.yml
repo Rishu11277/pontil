@@ -1,8 +1,7 @@
 name: Core
+# Only when someone presses "Run workflow". Pontil is built and tested on a Mac with Xcode.
 on:
-  push:
-    branches: [main]
-    paths: ["PontilCore/**", "server/**", ".github/workflows/core.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

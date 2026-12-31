@@ -1,8 +1,7 @@
 name: App
+# Only when someone presses "Run workflow". Pontil is built and tested on a Mac with Xcode.
 on:
-  push:
-    branches: [main]
-    paths: ["App/**", "AppTests/**", "PontilCore/Sources/**", "Pontil.xcodeproj/**", "Support/**", ".github/workflows/app.yml", ".github/focus"]
+  workflow_dispatch:
 permissions:
   contents: write
 concurrency:

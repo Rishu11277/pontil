@@ -1,9 +1,8 @@
 # Runs scripts/build.sh the way it runs on people's own Macs: with and without Xcode, and with the current and the next set of tools.
 name: Local build
+# Only when someone presses "Run workflow". Pontil is built and tested on a Mac with Xcode.
 on:
-  push:
-    branches: [main, local-build]
-    paths: ["scripts/build.sh", ".github/workflows/local-build.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

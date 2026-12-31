@@ -2,9 +2,6 @@ name: Release
 on:
   # The "Run workflow" button on the Actions tab. It builds the version set in the project, checks it and publishes it.
   workflow_dispatch:
-  push:
-    tags: ["v*"]
-    branches: [release-check]
 permissions:
   contents: write
 jobs:
