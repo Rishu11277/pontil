@@ -106,6 +106,14 @@ struct AgentTests {
         #expect(Passages.shared("The recipe needs flour", "Flour and recipes for bread") == 2)
     }
 
+    @Test func tidiesPlans() {
+        let request = "Send an email to test@example.com that says who won the last World Cup"
+        #expect(AgentRules.plan(["Search for the winner of the last World Cup on https://www.fifa.com", "Collect the winner's name from the results", "Send an email to test@example.com with the winner's name"], request: request)
+            == ["Search for the winner of the last World Cup", "Send an email to test@example.com with the winner's name"])
+        #expect(AgentRules.plan(["Read the page at https://glass.org/kilns", "Email Maya a summary"], request: "Read glass.org/kilns and email Maya a summary") == ["Read the page at https://glass.org/kilns", "Email Maya a summary"])
+        #expect(AgentRules.isLookup("Find the opening hours of the museum") && !AgentRules.isLookup("Find Leo's reply in my inbox") && !AgentRules.isLookup("Send the summary"))
+    }
+
     @Test func noticesAnswersThatSayNothing() {
         for answer in ["NOT FOUND", "Not found.", "The material does not contain the price.", "The results don't mention an opening date.", "There is no information about that."] { #expect(AgentRules.isEmptyAnswer(answer), "\(answer)") }
         for answer in ["Kimi Antonelli won the 2026 title.", "It opens at 9 and closes at 5.", "No, it is closed on Mondays."] { #expect(!AgentRules.isEmptyAnswer(answer), "\(answer)") }

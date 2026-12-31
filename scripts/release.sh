@@ -8,6 +8,8 @@ OUT=build/release; DMG="$OUT/Pontil-$VERSION.dmg"; APP=/Applications/Pontil.app
 built() { tail -3 build/build.log | grep -q SUCCEEDED; }
 
 rm -rf "$OUT"; mkdir -p "$OUT"; rm -f build/released build/updated
+echo "Testing the core..."
+(cd PontilCore && swift test --skip SyncTests > ../build/core.log 2>&1) || { grep -aE "✘|error:" build/core.log | sort -u | head -8; echo "A test failed. Claude can read the full log."; date > build/finished; exit 1; }
 xcrun swiftc -O scripts/sign.swift -o build/sign && build/sign key App/Resources/UpdateKey.txt || exit 1
 bash scripts/build.sh; built || exit 1
 codesign --verify --deep --strict "$APP" || exit 1

@@ -180,6 +180,27 @@ public enum AgentRules {
         return line(request.replacing(polite.ignoresCase(), with: "", maxReplacements: 1), limit: 180)
     }
 
+    /// Whether one part of a plan only finds something out, which needs no tab and no account.
+    public static func isLookup(_ part: String) -> Bool {
+        part.firstMatch(of: /^\s*(?:search|look\sup|look\sfor|find|find\sout|research|google|determine|identify)\b/.ignoresCase()) != nil && topics(part).isEmpty && hint(part) != .browser
+    }
+
+    /// Tidies a plan: addresses that the model made up go, and so do parts that only repeat what finding something out means.
+    public static func plan(_ parts: [String], request: String) -> [String] {
+        var result: [String] = []
+        for part in parts {
+            let clean = part.replacing(/(?:\s(?:on|at|from|using|via|by\svisiting))?\s\(?(?:https?:\/\/|www\.)([^\s),]+)\)?/.ignoresCase()) { match in
+                let host = match.1.prefix { $0 != "/" }
+                return request.localizedCaseInsensitiveContains(host.hasPrefix("www.") ? host.dropFirst(4) : host) ? String(match.0) : ""
+            }
+            let text = line(clean, limit: 220)
+            let isEcho = text.firstMatch(of: /^\s*(?:collect|gather|note|extract|read|review|record|get|write\sdown|open)\b.*\b(?:results?|page|article|website|information|answer|notes)\b/.ignoresCase()) != nil
+            if text.isEmpty || (isEcho && result.last.map(isLookup) == true) { continue }
+            result.append(text)
+        }
+        return result
+    }
+
     /// Whether an answer only says that the material doesn't have it.
     public static func isEmptyAnswer(_ answer: String) -> Bool {
         let start = answer.prefix(220)

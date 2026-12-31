@@ -441,6 +441,7 @@ struct AssistantPanel: View {
     let window: WindowModel
     let tab: Tab?
     @State private var text = ""
+    @State private var position = ScrollPosition(edge: .bottom)
     @FocusState private var isFocused: Bool
 
     private static let ideas = [
@@ -476,7 +477,10 @@ struct AssistantPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .defaultScrollAnchor(.bottom, for: .sizeChanges).scrollIndicators(.never)
+                .scrollPosition($position).scrollIndicators(.never)
+                // The newest words, and above all a question with its buttons, are never cut off.
+                .onChange(of: assistant.messages) { position.scrollTo(edge: .bottom) }
+                .onChange(of: assistant.approval?.id) { position.scrollTo(edge: .bottom) }
                 HStack(spacing: Theme.margin) {
                     if !isBusy {
                         TextField(assistant.question == nil ? "Ask, or say what to do" : "Your answer", text: $text).focused($isFocused).field().onSubmit(send)
