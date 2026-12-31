@@ -33,6 +33,12 @@ rm -rf "$PACKAGE/Sources" "$PACKAGE/PontilCore"
 mkdir -p "$PACKAGE/Sources"
 cp -R "$CODE/App" "$PACKAGE/Sources/Pontil"
 cp -R "$CODE/PontilCore" "$PACKAGE/PontilCore"
+# In newer SDKs `@State` is a macro whose plugin only comes with Xcode. The type behind it works everywhere under another name.
+find "$PACKAGE/Sources/Pontil" -name '*.swift' -exec sed -i '' -E 's/@State([^A-Za-z])/@Kept\1/g' {} +
+printf 'import SwiftUI\n\ntypealias Kept = SwiftUI.State\n' > "$PACKAGE/Sources/Pontil/Kept.swift"
+# Pontil is tested against the macOS 26 SDK, so that one goes first when it is here.
+for candidate in "$(xcode-select -p)"/SDKs/MacOSX26*.sdk; do [ -d "$candidate" ] && export SDKROOT="$candidate"; done
+echo "Swift $(swift --version 2>/dev/null | grep -oE 'version [0-9.]+' | head -1 | cut -d' ' -f2), SDK $(basename "${SDKROOT:-MacOSX$SDK.sdk}")"
 cat > "$PACKAGE/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.2
 import PackageDescription
