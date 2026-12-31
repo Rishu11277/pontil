@@ -675,6 +675,61 @@ import WebKit
         try await until("then it closes") { !window.tabs.contains { $0 === tab } }
     }
 
+    /// WebKit gives a page a twentieth of a second to object to closing, and as long again after the person answers.
+    /// A slow page or a busy Mac must not turn "Stay" into a lost letter.
+    @Test func stayingWorksOnABusyMac() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        _ = try await script(tab, """
+            document.body.innerHTML = '<textarea id=t style="position:fixed;inset:0;width:100%;height:100%"></textarea>';
+            addEventListener('beforeunload', (event) => {
+              const end = performance.now() + 400;
+              while (performance.now() < end);
+              event.preventDefault();
+            });
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        try click(window, x: 700, y: 400)
+        try await until("the text box has the cursor") { (try? await script(tab, "return document.activeElement.id") as? String) == "t" }
+
+        let host = try #require(window.controller?.window)
+        for _ in 0..<3 {
+            window.close(tab)
+            try await until("it asks before closing") { host.attachedSheet != nil }
+            try #require(window.tabs.contains { $0 === tab }, "it closed before the person answered")
+            host.endSheet(try #require(host.attachedSheet), returnCode: .alertSecondButtonReturn)
+            for _ in 0..<12 {
+                Thread.sleep(forTimeInterval: 0.1)
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await Task.sleep(for: .milliseconds(1_500))
+            try #require(window.tabs.contains { $0 === tab }, "it closed although the person chose to stay")
+            #expect(try await script(tab, "return document.title") as? String == "Basic")
+        }
+        window.close(tab)
+        try await until("it asks once more") { host.attachedSheet != nil }
+        host.endSheet(try #require(host.attachedSheet), returnCode: .alertFirstButtonReturn)
+        try await until("leaving closes it") { !window.tabs.contains { $0 === tab } }
+    }
+
+    /// A page that listens for closing without objecting, and one that is stuck, both still close.
+    @Test func pagesThatDoNotObjectClose() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let host = try #require(window.controller?.window)
+        for work in ["", "setTimeout(() => { for (;;); }, 0);"] {
+            let tab = window.open(page("basic.html"), in: .newTab)
+            try await loaded(tab, "Basic")
+            _ = try await script(tab, "addEventListener('beforeunload', () => {}); addEventListener('unload', () => {}); \(work)")
+            try await Task.sleep(for: .milliseconds(200))
+            window.close(tab)
+            try await until("the tab closes") { !window.tabs.contains { $0 === tab } }
+            #expect(host.attachedSheet == nil)
+        }
+    }
+
     @Test func middleClickClosesATab() async throws {
         let window = try await newWindow()
         defer { close(window) }
