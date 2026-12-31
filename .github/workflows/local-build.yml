@@ -6,13 +6,16 @@ on:
     paths: ["scripts/build.sh", ".github/workflows/local-build.yml"]
 permissions:
   contents: read
+concurrency:
+  group: local-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26, xcode-27]
-        tools: [xcode, small]
+        tools: [xcode, small, unfinished]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -23,5 +26,9 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app
           sudo xcode-select -s /Library/Developer/CommandLineTools; swift --version; xcrun --sdk macosx --show-sdk-version; ls /Library/Developer/CommandLineTools/SDKs
+          if [ "$PONTIL_TOOLS" = unfinished ]; then # An Xcode that is selected, but was never opened.
+            sudo rm -f /Library/Preferences/com.apple.dt.Xcode.plist; sudo xcode-select -s /Applications/Xcode.app
+            xcrun --sdk macosx --show-sdk-version || true
+          fi
           bash scripts/build.sh || { tail -60 "$HOME/Library/Caches/Pontil Build/"*.log; exit 1; }
           sleep 15; pgrep -x Pontil && ls -la ~/Desktop "/Applications/Pontil.app/Contents/Resources"

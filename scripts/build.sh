@@ -3,6 +3,7 @@
 set -euo pipefail
 VERSION=1.0.0
 WORK="$HOME/Library/Caches/Pontil Build"
+mkdir -p "$WORK"
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 stop() { printf '\n\033[1;31m%s\033[0m\n' "$1"; exit 1; }
 
@@ -26,16 +27,21 @@ if [ "${PONTIL_TOOLS:-}" != small ]; then
   )
 fi
 
-if [ -z "$XCODE" ] && ! xcode-select -p > /dev/null 2>&1; then
-  say "Apple's Command Line Tools are missing. Click Install in the window that opens. This script waits for it."
-  xcode-select --install || true
-  until xcode-select -p > /dev/null 2>&1; do sleep 5; done
+# Without an Xcode that is ready, the small tools do it, even when an unfinished Xcode is the selected one.
+SMALL=/Library/Developer/CommandLineTools
+if [ -z "$XCODE" ]; then
+  if [ ! -x "$SMALL/usr/bin/swift" ]; then
+    say "Apple's Command Line Tools are missing. Click Install in the window that opens. This script waits for it."
+    xcode-select --install || true
+    until [ -x "$SMALL/usr/bin/swift" ] && [ -d "$SMALL/SDKs/MacOSX.sdk" ]; do sleep 5; done
+  fi
+  export DEVELOPER_DIR="$SMALL"
 fi
-SDK=$(xcrun --sdk macosx --show-sdk-version 2> /dev/null || echo 0)
+SDK=$(xcrun --sdk macosx --show-sdk-version 2> "$WORK/xcrun.log" || echo 0)
+[ "$SDK" != 0 ] || { cat "$WORK/xcrun.log"; stop "Apple's developer tools don't answer. Send the lines above to Claude."; }
 [ "${SDK%%.*}" -ge 26 ] || stop "Apple's developer tools here are for an older macOS (SDK $SDK). Update them in System Settings › General › Software Update, then run this again."
 
 say "Getting the code"
-mkdir -p "$WORK"
 if [ -d "$WORK/pontil/.git" ]; then
   git -C "$WORK/pontil" fetch -q --depth 1 origin "${PONTIL_BRANCH:-main}"
   git -C "$WORK/pontil" reset -q --hard FETCH_HEAD
@@ -65,7 +71,7 @@ build_with_small_tools() {
   find "$PACKAGE/Sources/Pontil" -name '*.swift' -exec /usr/bin/sed -i '' -E 's/@State([^A-Za-z])/@Kept\1/g' {} +
   printf 'import SwiftUI\n\ntypealias Kept = SwiftUI.State\n' > "$PACKAGE/Sources/Pontil/Kept.swift"
   # Pontil is tested against the macOS 26 SDK, so that one goes first when it is here.
-  for candidate in "${DEVELOPER_DIR:-$(xcode-select -p)}"/SDKs/MacOSX26*.sdk; do [ -d "$candidate" ] && export SDKROOT="$candidate"; done
+  for candidate in "$DEVELOPER_DIR"/SDKs/MacOSX26*.sdk; do [ -d "$candidate" ] && export SDKROOT="$candidate"; done
   echo "Swift $(swift --version 2>/dev/null | grep -oE 'version [0-9.]+' | head -1 | cut -d' ' -f2), SDK $(basename "${SDKROOT:-MacOSX$SDK.sdk}")"
   cat > "$PACKAGE/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.2
@@ -131,7 +137,7 @@ if [ -n "$XCODE" ] && ! build_with_xcode; then
   grep "error:" "$WORK/xcode.log" | sort -u | head -20 || true
   echo "Xcode couldn't build it. Trying the smaller tools."
   rm -rf "$APP"; XCODE=""
-  if [ -d /Library/Developer/CommandLineTools ]; then export DEVELOPER_DIR=/Library/Developer/CommandLineTools; fi
+  if [ -x "$SMALL/usr/bin/swift" ]; then export DEVELOPER_DIR="$SMALL"; fi
   build_with_small_tools
 elif [ -z "$XCODE" ]; then
   build_with_small_tools
