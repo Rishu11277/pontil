@@ -32,7 +32,6 @@ struct PageControls: View {
     @Bindable var tab: Tab
     @Environment(Browser.self) private var browser
     @Environment(\.dismiss) private var dismiss
-    @State private var anchor: NSView?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -54,24 +53,7 @@ struct PageControls: View {
                 action("PDF", "arrow.down.doc") { tab.exportPDF() }
                 action("Print", "printer") { tab.printPage() }
             }
-            let buttons = window.isPrivate ? [] : browser.extensions.buttons
-            if !buttons.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(buttons) { item in
-                        let action = item.context.action(for: tab)
-                        Button { browser.extensions.perform(item, in: tab, from: anchor) } label: {
-                            Image(nsImage: action?.icon(for: CGSize(width: 20, height: 20)) ?? NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)!)
-                                .resizable().aspectRatio(contentMode: .fit).frame(width: 20, height: 20)
-                                .overlay(alignment: .bottomTrailing) {
-                                    if let badge = action?.badgeText, !badge.isEmpty { Text(badge).font(.system(size: 8, weight: .bold)).padding(.horizontal, 3).background(.tint, in: .capsule).foregroundStyle(.white).offset(x: 6, y: 4) }
-                                }
-                        }
-                        .buttonStyle(QuietButtonStyle(size: Theme.control)).disabled(action?.isEnabled == false)
-                        .help(action?.label.isEmpty == false ? action!.label : item.name).accessibilityLabel(item.name)
-                    }
-                }
-                .background(AnchorReader { anchor = $0 })
-            }
+            if browser.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue) { ExtensionBar(window: window, isHere: true) }
         }
         .padding(16).frame(width: 320).tint(window.tint)
     }
@@ -96,6 +78,62 @@ struct PageControls: View {
             .frame(maxWidth: .infinity).frame(height: 56)
         }
         .buttonStyle(RowButtonStyle(rest: Theme.rest))
+    }
+}
+
+/// The buttons of the installed extensions.
+struct ExtensionBar: View {
+    let window: WindowModel
+    /// Shows them even when the person keeps them out of the sidebar.
+    var isHere = false
+    var isLine = false
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let isHidden = window.isPrivate || !isHere && browser.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue)
+        let buttons = isHidden ? [] : browser.extensions.buttons
+        if !buttons.isEmpty {
+            if isLine {
+                HStack(spacing: 4) { ForEach(buttons) { ExtensionButton(window: window, item: $0) } }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 4)], alignment: .leading, spacing: 4) {
+                    ForEach(buttons) { ExtensionButton(window: window, item: $0) }
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .contain).accessibilityLabel("Extensions")
+            }
+        }
+    }
+}
+
+private struct ExtensionButton: View {
+    let window: WindowModel
+    let item: ExtensionManager.Installed
+    @Environment(Browser.self) private var browser
+    @State private var anchor: NSView?
+
+    var body: some View {
+        let tab = window.currentTab, action = item.context.action(for: tab), badge = action?.badgeText ?? ""
+        Button { browser.extensions.perform(item, in: tab, from: anchor) } label: {
+            Image(nsImage: action?.icon(for: CGSize(width: 18, height: 18)) ?? item.context.webExtension.icon(for: CGSize(width: 18, height: 18)) ?? NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)!)
+                .resizable().aspectRatio(contentMode: .fit).frame(width: 18, height: 18)
+                .overlay(alignment: .bottomTrailing) {
+                    if !badge.isEmpty {
+                        Text(badge).font(.system(size: 8, weight: .bold)).lineLimit(1).fixedSize().padding(.horizontal, 3).frame(height: 11)
+                            .background(Palette.gray, in: .capsule).foregroundStyle(.white).offset(x: 6, y: 4)
+                    }
+                }
+        }
+        .buttonStyle(QuietButtonStyle()).disabled(action?.isEnabled == false)
+        .background(AnchorReader { anchor = $0 })
+        .help(action?.label.isEmpty == false ? action!.label : item.name).accessibilityLabel(item.name)
+        .contextMenu {
+            Text(item.name)
+            if item.context.optionsPageURL != nil { Button("Options", systemImage: "gearshape") { browser.extensions.openOptions(for: item) } }
+            Button("Manage Extensions", systemImage: "puzzlepiece.extension") { SettingsWindow.show(.extensions) }
+            Divider()
+            Button("Remove from Pontil", systemImage: "trash") { browser.extensions.remove(item) }
+        }
     }
 }
 

@@ -13,6 +13,7 @@ struct TopBar: View {
                 NavigationButtons(window: window)
             }
             AddressField(window: window).frame(minWidth: 150, idealWidth: 240, maxWidth: 240)
+            ExtensionBar(window: window, isLine: true)
             ScrollViewReader { scroller in
                 ScrollView(.horizontal) {
                     HStack(spacing: 4) {
@@ -105,13 +106,14 @@ struct ToolButtons: View {
     @Environment(Browser.self) private var browser
 
     enum Item: String, CaseIterable, Identifiable {
-        case library, assistant, settings
+        case library, assistant, settings, extensions
         var id: Self { self }
         var name: String {
             switch self {
             case .library: "Library"
             case .assistant: "Ask This Page"
             case .settings: "Settings"
+            case .extensions: "Extensions"
             }
         }
         var symbol: String {
@@ -119,6 +121,7 @@ struct ToolButtons: View {
             case .library: "clock"
             case .assistant: "sparkles"
             case .settings: "gearshape"
+            case .extensions: "puzzlepiece.extension"
             }
         }
     }
@@ -137,6 +140,9 @@ struct ToolButtons: View {
                 .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).disabled(window.currentTab == nil).help(Command.assistant.hint("Ask this page"))
         case .settings:
             Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help(Command.settings.hint("Settings"))
+        case .extensions:
+            // These have a bar of their own.
+            EmptyView()
         }
     }
 }

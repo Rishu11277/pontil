@@ -17,6 +17,7 @@ struct Sidebar: View {
             .buttonStyle(QuietButtonStyle()).padding(.trailing, 4).frame(height: Theme.control)
 
             AddressField(window: window)
+            ExtensionBar(window: window)
             if !window.isPrivate { PinGrid(window: window) }
             VStack(spacing: 4) {
                 SpaceTitle(window: window, isHovered: isHovered)

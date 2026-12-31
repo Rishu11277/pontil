@@ -429,7 +429,7 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
         popover.behavior = .transient
         let isFallback = anchor !== popupAnchor
         let spot = isFallback ? NSRect(x: 60, y: anchor.isFlipped ? 60 : anchor.bounds.maxY - 60, width: 1, height: 1) : anchor.bounds
-        popover.show(relativeTo: spot, of: anchor, preferredEdge: .maxY)
+        popover.show(relativeTo: spot, of: anchor, preferredEdge: isFallback ? .maxY : .minY)
         completionHandler(nil)
     }
 }
