@@ -44,4 +44,37 @@ import Testing
         #expect(found.map(\.folder) == [nil, "Reading", nil])
         #expect(found.first?.url.absoluteString == "https://one.example/?a=1&b=2")
     }
+
+    @Test func findsAndReadsOtherBrowsers() throws {
+        let root = URL.temporaryDirectory.appending(path: "pontil-browsers-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let chrome = root.appending(path: "Google/Chrome/Default"), zen = root.appending(path: "zen/Profiles/x.default")
+        for folder in [chrome, zen] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        do {
+            let database = try SQLiteConnection(path: chrome.appending(path: "History").path)
+            try database.execute(
+                """
+                CREATE TABLE urls(url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER);
+                INSERT INTO urls VALUES('https://a.example/', 'A', 3, 13400000000000000, 0), ('chrome://settings', 'S', 1, 13400000000000000, 0);
+                """)
+            let places = try SQLiteConnection(path: zen.appending(path: "places.sqlite").path)
+            try places.execute(
+                """
+                CREATE TABLE moz_places(id INTEGER, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER);
+                CREATE TABLE moz_bookmarks(id INTEGER, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER);
+                INSERT INTO moz_places VALUES(1, 'https://z.example/', 'Z', 2, 1760000000000000, 0);
+                INSERT INTO moz_bookmarks VALUES(5, 2, NULL, 1, 'Recipes', 0), (6, 1, 1, 5, 'Zed', 1760000000000000);
+                """)
+        }
+        let profiles = BrowserImport.profiles(applicationSupport: root, library: root)
+        #expect(profiles.map(\.name) == ["Chrome", "Zen", "Safari"])
+        let fromChrome = try BrowserImport.read(profiles[0])
+        #expect(fromChrome.history.map(\.title) == ["A"])
+        #expect(fromChrome.history.first?.lastVisit == Date(timeIntervalSince1970: 1_755_526_400))
+        let fromZen = try BrowserImport.read(profiles[1])
+        #expect(fromZen.history.first?.visits == 2)
+        #expect(fromZen.bookmarks.first?.folder == "Recipes")
+        #expect(throws: (any Error).self) { try BrowserImport.read(profiles[2]) }
+    }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One stored item, as sync sees it.
@@ -23,12 +24,20 @@ public struct StoredRecord: Sendable, Equatable {
 /// Everything Pontil remembers, in one SQLite file. All work happens off the main thread.
 public actor Database {
     private let connection: SQLiteConnection
-    private let encoder = JSONEncoder()
+    private let encoder: JSONEncoder
     private let decoder = JSONDecoder()
+    /// Encrypts sensitive kinds on disk. It comes from the Keychain and is missing until the app provides it.
+    private var localKey: SymmetricKey?
+
+    /// Reading or writing passwords before the key is available.
+    public struct Locked: Error {}
 
     /// Pass `nil` for a database that lives only in memory.
     public init(url: URL?) throws {
         connection = try SQLiteConnection(path: url?.path(percentEncoded: false) ?? ":memory:")
+        encoder = JSONEncoder()
+        // Equal values must encode to equal bytes, or every save would look like a change and sync again.
+        encoder.outputFormatting = .sortedKeys
         try connection.execute(
             """
             PRAGMA journal_mode = WAL;
@@ -59,12 +68,42 @@ public actor Database {
             END;
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
             """)
+        // An older version skips kinds it does not know. After an update, fetch everything once to pick them up.
+        let kinds = RecordKind.allCases.map(\.rawValue).joined(separator: " ")
+        let known = try connection.query("SELECT value FROM meta WHERE key = 'kinds'") { $0.string(0) }.first
+        if known != kinds {
+            try connection.run("DELETE FROM meta WHERE key = 'cursor'")
+            try connection.run(
+                "INSERT INTO meta(key, value) VALUES ('kinds', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                .text(kinds))
+        }
+    }
+
+    // MARK: Local encryption
+
+    public func unlock(with key: Data) { localKey = SymmetricKey(data: key) }
+
+    private func protect(_ payload: Data, _ kind: RecordKind, _ id: String) throws -> Data {
+        guard kind.isSensitive, !payload.isEmpty else { return payload }
+        guard let localKey, let box = try AES.GCM.seal(payload, using: localKey, authenticating: Data(id.utf8)).combined
+        else { throw Locked() }
+        return box
+    }
+
+    private func reveal(_ payload: Data, _ kind: RecordKind, _ id: String) throws -> Data {
+        guard kind.isSensitive, !payload.isEmpty else { return payload }
+        guard let localKey else { throw Locked() }
+        return try AES.GCM.open(AES.GCM.SealedBox(combined: payload), using: localKey, authenticating: Data(id.utf8))
     }
 
     // MARK: Records
 
     public func save(_ value: some Encodable & Sendable, kind: RecordKind, id: String, at date: Date = .now) throws {
-        try write(kind: kind, id: id, payload: encoder.encode(value), updated: date.timeIntervalSince1970, deleted: false)
+        let payload = try encoder.encode(value)
+        // Encrypting the same value twice gives different bytes, so compare before encrypting.
+        if kind.isSensitive, try existing(kind, id) == payload { return }
+        try write(
+            kind: kind, id: id, payload: protect(payload, kind, id), updated: date.timeIntervalSince1970, deleted: false)
     }
 
     public func remove(kind: RecordKind, id: String, at date: Date = .now) throws {
@@ -72,9 +111,22 @@ public actor Database {
     }
 
     public func load<T: Decodable & Sendable>(_ kind: RecordKind, as type: T.Type = T.self) throws -> [T] {
+        if kind.isSensitive, localKey == nil { throw Locked() }
+        return try connection.query(
+            "SELECT id, payload FROM records WHERE kind = ?1 AND deleted = 0", .text(kind.rawValue)
+        ) { ($0.string(0), $0.data(1)) }.compactMap { id, payload in
+            (try? reveal(payload, kind, id)).flatMap { try? decoder.decode(T.self, from: $0) }
+        }
+    }
+
+    public func value<T: Decodable & Sendable>(_ kind: RecordKind, id: String, as type: T.Type = T.self) throws -> T? {
+        try existing(kind, id).flatMap { try? decoder.decode(T.self, from: $0) }
+    }
+
+    private func existing(_ kind: RecordKind, _ id: String) throws -> Data? {
         try connection.query(
-            "SELECT payload FROM records WHERE kind = ?1 AND deleted = 0", .text(kind.rawValue)
-        ) { $0.data(0) }.compactMap { try? decoder.decode(T.self, from: $0) }
+            "SELECT payload FROM records WHERE kind = ?1 AND id = ?2 AND deleted = 0", .text(kind.rawValue), .text(id)
+        ) { $0.data(0) }.first.map { try reveal($0, kind, id) }
     }
 
     private func write(kind: RecordKind, id: String, payload: Data, updated: Double, deleted: Bool) throws {
@@ -193,7 +245,7 @@ public actor Database {
 
     /// Changes this Mac has made that the server does not have yet, newest first.
     public func pendingChanges(limit: Int) throws -> [StoredRecord] {
-        try connection.query(
+        let stored = try connection.query(
             """
             SELECT kind, id, payload, updated, deleted, seq FROM records
             WHERE dirty = 1 ORDER BY updated DESC LIMIT ?1
@@ -205,6 +257,15 @@ public actor Database {
                     isDeleted: row.integer(4) == 1, sequence: row.integer(5))
             }
         }.compactMap(\.self)
+        return try stored.map { record in
+            var copy = record
+            copy.payload = try reveal(record.payload, record.kind, record.id)
+            return copy
+        }
+    }
+
+    public func hasPendingChanges() throws -> Bool {
+        try !connection.query("SELECT 1 FROM records WHERE dirty = 1 LIMIT 1") { $0.integer(0) }.isEmpty
     }
 
     /// Marks a change as delivered, unless the item was edited again while it was on its way.
@@ -241,7 +302,8 @@ public actor Database {
                     ON CONFLICT(kind, id) DO UPDATE SET payload = excluded.payload, updated = excluded.updated,
                         deleted = excluded.deleted, dirty = 0, seq = excluded.seq
                     """,
-                    .text(record.kind.rawValue), .text(record.id), .blob(record.payload), .real(record.updated),
+                    .text(record.kind.rawValue), .text(record.id), .blob(try protect(record.payload, record.kind, record.id)),
+                    .real(record.updated),
                     .integer(record.isDeleted ? 1 : 0), .integer(Int64(record.sequence)))
                 if record.kind == .history {
                     if record.isDeleted {

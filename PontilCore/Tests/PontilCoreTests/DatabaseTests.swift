@@ -97,4 +97,52 @@ import Testing
         let time = try await clock.measure { _ = try await database.searchHistory("arti num 19", limit: 8) }
         #expect(time < .milliseconds(120))
     }
+
+    @Test func passwordsAreEncryptedOnDisk() async throws {
+        let file = URL.temporaryDirectory.appending(path: "pontil-\(UUID()).sqlite")
+        defer { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + end) } }
+        let login = Login(host: "example.com", username: "asha", password: "hunter2-secret")
+        let key = Data(repeating: 9, count: 32)
+        let database = try Database(url: file)
+        await #expect(throws: Database.Locked.self) { try await database.save(login, kind: .login, id: login.id) }
+        await database.unlock(with: key)
+        try await database.save(login, kind: .login, id: login.id)
+        #expect(try await database.value(.login, id: login.id, as: Login.self) == login)
+        for end in ["", "-wal"] {
+            guard let bytes = try? Data(contentsOf: URL(filePath: file.path + end)) else { continue }
+            #expect(bytes.range(of: Data("hunter2".utf8)) == nil)
+            #expect(bytes.range(of: Data("asha".utf8)) == nil)
+        }
+
+        let record = try #require(try await database.pendingChanges(limit: 5).first)
+        #expect(record.payload.range(of: Data("hunter2".utf8)) != nil)
+        try await database.acknowledge(record, sequence: 1)
+        try await database.save(login, kind: .login, id: login.id)
+        #expect(try await !database.hasPendingChanges())
+
+        let locked = try Database(url: file)
+        await #expect(throws: Database.Locked.self) { try await locked.load(.login, as: Login.self) }
+    }
+
+    @Test func extensionPackagesSurviveSplitting() {
+        let package = Data((0..<70_001).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let parts = ExtensionPart.split(package, id: "x")
+        let info = ExtensionInfo(id: "x", name: "X", isEnabled: true, partCount: parts.count, checksum: ExtensionPart.checksum(package))
+        #expect(parts.count == 3)
+        #expect(ExtensionPart.join(parts.shuffled(), for: info) == package)
+        #expect(ExtensionPart.join(Array(parts.dropLast()), for: info) == nil)
+    }
+
+    @Test func settingsReadOldAndNewVersions() throws {
+        var settings = SharedSettings()
+        #expect(settings.searchEngine == .brave)
+        settings.allowedSites = ["b.com", "a.com"]
+        settings.zoomBySite = ["a.com": 1.25]
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(SharedSettings.self, from: data) == settings)
+        let odd = Data(#"{"searchEngine":"future","blocksAds":false,"extra":1}"#.utf8)
+        let read = try JSONDecoder().decode(SharedSettings.self, from: odd)
+        #expect(read.searchEngine == .brave)
+        #expect(read.blocksAds == false)
+    }
 }

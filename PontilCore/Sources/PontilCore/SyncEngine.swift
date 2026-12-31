@@ -61,7 +61,7 @@ public actor SyncEngine {
             cursor = reply.cursor
             isCatchingUp = reply.more
             if reply.more { continue }
-            if try await database.pendingChanges(limit: 1).isEmpty || !madeProgress { break }
+            if try await !database.hasPendingChanges() || !madeProgress { break }
         }
         return changed
     }

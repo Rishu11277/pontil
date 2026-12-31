@@ -50,6 +50,48 @@ struct SyncTests {
         try await created.account.delete(password: password)
     }
 
+    @Test func everythingTravels() async throws {
+        let account = try await Account.create(server: server, username: username, password: password).account
+        let first = try mac(account), second = try mac(account)
+        // Each Mac protects its passwords with a key of its own.
+        await first.database.unlock(with: Data(repeating: 1, count: 32))
+        await second.database.unlock(with: Data(repeating: 2, count: 32))
+
+        let login = Login(host: "bank.example", username: "asha", password: "s3cret")
+        let space = Space(name: "Home", symbol: "house", tint: .rose)
+        let pin = Pin(spaceID: space.id, url: URL(string: "https://pin.example")!, title: "Pin", order: 1)
+        let bookmark = Bookmark(url: URL(string: "https://mark.example")!, title: "Mark", createdAt: Date(timeIntervalSince1970: 5))
+        var settings = SharedSettings()
+        settings.zoomBySite = ["a.example": 1.5]
+        let tabs = DeviceTabs(id: "mac-1", name: "Air", tabs: [.init(url: URL(string: "https://open.example")!, title: "Open")])
+        let package = Data((0..<900_000).map { UInt8(truncatingIfNeeded: ($0 &* 7) ^ ($0 >> 8)) })
+        let parts = ExtensionPart.split(package, id: "ext")
+        let info = ExtensionInfo(id: "ext", name: "Ext", isEnabled: true, partCount: parts.count, checksum: ExtensionPart.checksum(package))
+
+        try await first.database.save(login, kind: .login, id: login.id)
+        try await first.database.save(space, kind: .space, id: space.id.uuidString)
+        try await first.database.save(pin, kind: .pin, id: pin.id.uuidString)
+        try await first.database.save(bookmark, kind: .bookmark, id: bookmark.id.uuidString)
+        try await first.database.save(settings, kind: .settings, id: "main")
+        try await first.database.save(tabs, kind: .deviceTabs, id: tabs.id)
+        try await first.database.recordVisit(url: URL(string: "https://seen.example")!, title: "Seen")
+        for part in parts { try await first.database.save(part, kind: .extensionPart, id: part.id) }
+        try await first.database.save(info, kind: .extensionInfo, id: info.id)
+        _ = try await first.engine.sync()
+        #expect(try await !first.database.hasPendingChanges())
+
+        #expect(try await second.engine.sync() == Set(RecordKind.allCases))
+        #expect(try await second.database.load(.login, as: Login.self) == [login])
+        #expect(try await second.database.load(.pin, as: Pin.self) == [pin])
+        #expect(try await second.database.load(.bookmark, as: Bookmark.self) == [bookmark])
+        #expect(try await second.database.load(.settings, as: SharedSettings.self) == [settings])
+        #expect(try await second.database.load(.deviceTabs, as: DeviceTabs.self) == [tabs])
+        #expect(try await second.database.searchHistory("seen").count == 1)
+        #expect(ExtensionPart.join(try await second.database.load(.extensionPart), for: info) == package)
+        #expect(try await second.engine.sync().isEmpty)
+        try await account.delete(password: password)
+    }
+
     @Test func largeHistoriesArrive() async throws {
         let account = try await Account.create(server: server, username: username, password: password).account
         let first = try mac(account), second = try mac(account)
