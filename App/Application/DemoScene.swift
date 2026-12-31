@@ -6,6 +6,10 @@ enum DemoScene {
     static func runIfRequested() {
         #if DEBUG
             guard let scene = Demo.scene, let window = Browser.shared.windows.first else { return }
+            if scene == "compare" {
+                Task { await compare(in: window) }
+                return
+            }
             if scene == "web" || scene == "shield" {
                 window.open(URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"]!)!, in: .newTab)
                 if scene == "shield" {
@@ -85,4 +89,45 @@ enum DemoScene {
             }
         #endif
     }
+
+    #if DEBUG
+        private struct ComparePage: Decodable {
+            var name: String
+            var url: URL
+            var wait: Double
+            var read: String
+        }
+
+        /// Visits the same pages as `compare/firefox.py` and prints what each one says.
+        private static func compare(in window: WindowModel) async {
+            let folder = URL(filePath: ProcessInfo.processInfo.environment["PONTIL_COMPARE"]!)
+            func say(_ name: String, _ result: String) {
+                print("COMPARE pontil | \(name) | \(result)")
+                fflush(stdout)
+            }
+            let blocker = Browser.shared.blocker
+            for _ in 0..<240 {
+                if case .ready = blocker.status { break }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            say("status", "\(blocker.status)")
+            let pages = (try? JSONDecoder().decode([ComparePage].self, from: Data(contentsOf: folder.appending(path: "pages.json")))) ?? []
+            let look = (try? String(contentsOf: folder.appending(path: "look.js"), encoding: .utf8)) ?? ""
+            let sites = ((try? String(contentsOf: folder.appending(path: "sites.txt"), encoding: .utf8)) ?? "").split(separator: "\n").compactMap { URL(string: String($0)) }
+            func visit(_ name: String, _ url: URL, _ read: String, steps: [(String, Double)]) async {
+                let tab = window.open(url, in: .newTab)
+                for (script, seconds) in steps {
+                    if !script.isEmpty { _ = try? await tab.webView?.callAsyncJavaScript(script, contentWorld: .page) }
+                    try? await Task.sleep(for: .seconds(seconds))
+                }
+                let result: String
+                do { result = try await tab.webView?.callAsyncJavaScript(read, contentWorld: .page) as? String ?? "nothing" } catch { result = "failed: \(error)" }
+                say(name, result + " | blocked \(tab.blockedCount)\(tab.failure.map { ", failure \($0.kind)" } ?? "")")
+                window.close(tab, isAgreed: true)
+            }
+            for page in pages { await visit(page.name, page.url, page.read, steps: [("", page.wait)]) }
+            for site in sites { await visit(site.absoluteString, site, look, steps: [("", 8), ("scrollTo(0, 1500)", 3), ("scrollTo(0, 3000)", 3)]) }
+            exit(0)
+        }
+    #endif
 }

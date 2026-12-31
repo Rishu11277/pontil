@@ -1,0 +1,12 @@
+[
+  { "name": "adblock-tester.com", "url": "https://adblock-tester.com/", "wait": 25,
+    "read": "const text = document.body.innerText; const found = text.match(/(\\d+)\\s*points?\\s*out\\s*of\\s*(\\d+)/i); return found ? found[1] + '/' + found[2] : text.replace(/\\s+/g, ' ').slice(0, 300)" },
+  { "name": "turtlecute", "url": "https://adblock.turtlecute.org/", "wait": 35,
+    "read": "const text = document.body.innerText.replace(/\\s+/g, ' '); const blocked = text.match(/(\\d+)\\s*blocked/i), all = text.match(/total\\s*:?\\s*(\\d+)|(\\d+)\\s*total/i), missed = text.match(/(\\d+)\\s*not blocked/i); return [blocked?.[0], missed?.[0], all?.[0], text.match(/\\d+\\s*%/)?.[0]].filter(Boolean).join(' | ') || text.slice(0, 300)" },
+  { "name": "superadblocktest.com", "url": "https://superadblocktest.com/", "wait": 35,
+    "read": "const text = document.body.innerText.replace(/\\s+/g, ' '); return (text.match(/\\d+(\\.\\d+)?\\s*%/)?.[0] ?? '') + ' ' + (text.match(/score[^.]{0,60}/i)?.[0] ?? text.slice(0, 200))" },
+  { "name": "canyoublockit extreme", "url": "https://canyoublockit.com/extreme-test/", "wait": 15,
+    "read": "const seen = (node) => node.offsetWidth > 20 && node.offsetHeight > 20 && getComputedStyle(node).visibility !== 'hidden'; return 'visible frames ' + [...document.querySelectorAll('iframe')].filter(seen).length + ', visible ad boxes ' + [...document.querySelectorAll('ins, [id*=ad-], [class*=ad-], [id*=banner], [class*=banner]')].filter(seen).length" },
+  { "name": "blockads.fivefilters.org", "url": "https://blockads.fivefilters.org/", "wait": 12,
+    "read": "return document.body.innerText.replace(/\\s+/g, ' ').slice(0, 260)" }
+]
