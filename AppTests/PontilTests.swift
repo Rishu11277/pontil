@@ -286,7 +286,8 @@ import WebKit
             try await until("download \(expected) finishes") { browser.downloads.items.filter { $0.state == .finished }.count == expected }
         }
         #expect(Set(browser.downloads.items.map(\.name)) == ["studio.css", "studio 2.css"])
-        #expect(browser.downloads.items.allSatisfy(\.exists))
+        let missing = browser.downloads.items.filter { !$0.exists }
+        #expect(missing.isEmpty)
         browser.downloads.clearFinished()
     }
 
