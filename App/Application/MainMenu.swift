@@ -18,7 +18,7 @@ final class MenuAction: NSObject, NSMenuItemValidation {
         checked isChecked: (() -> Bool)? = nil, _ run: @escaping () -> Void
     ) -> NSMenuItem {
         let action = MenuAction(run: run, isAvailable: isAvailable, isChecked: isChecked)
-        let item = NSMenuItem(title: title, action: #selector(perform(_:)), keyEquivalent: combo?.key ?? "")
+        let item = NSMenuItem(title: title, action: #selector(menuItemChosen(_:)), keyEquivalent: combo?.key ?? "")
         item.keyEquivalentModifierMask = combo?.modifiers ?? []
         item.target = action
         // The target is a weak reference. This keeps the action alive as long as its item.
@@ -32,7 +32,8 @@ final class MenuAction: NSObject, NSMenuItemValidation {
         item(command.title, command.combo, when: isAvailable, checked: checked, run)
     }
 
-    @objc private func perform(_ sender: Any?) { run() }
+    // Not named `perform`: NSObject already has one, and the menu would call that instead.
+    @objc private func menuItemChosen(_ sender: Any?) { run() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let isChecked { menuItem.state = isChecked() ? .on : .off }

@@ -498,31 +498,21 @@ import WebKit
         defer { close(window) }
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
-        func step(_ name: String) { FileHandle.standardError.write(Data("STEP \(name)\n".utf8)) }
-        step("loaded")
         try press(window, "t", .command, code: 17)
-        step("pressed t")
         try await until("⌘T opens the command bar") { window.commandBar != nil }
         try await Task.sleep(for: .milliseconds(200))
         window.commandBar?.text = page("notes.html").absoluteString
-        step("typed")
         try press(window, "\r", code: 36)
-        step("pressed return")
         try await until("Return opens the page") { window.commandBar == nil && window.tabs.count == 2 }
-        step("opened")
         try await loaded(#require(window.currentTab), "Notes")
         try press(window, "1", .command, code: 18)
-        step("pressed 1")
         #expect(window.currentTab === tab)
         try press(window, "\t", .control, code: 48)
-        step("pressed tab")
         #expect(window.currentTab !== tab)
         try press(window, "f", .command, code: 3)
-        step("pressed f")
         #expect(window.find != nil)
         #expect(window.dismissTopmost())
         try press(window, "w", .command, code: 13)
-        step("pressed w")
         #expect(window.tabs.count == 1)
     }
 
