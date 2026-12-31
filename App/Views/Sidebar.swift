@@ -133,15 +133,13 @@ struct AddressField: View {
 
     private func controls(_ tab: Tab) -> some View {
         HStack(spacing: 0) {
-            // These wait for the pointer, so the address has the room to itself.
-            if isHovered || window.openPanel == .controls {
-                if tab.isReadable, tab.reader == nil {
-                    Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
-                }
-                Button("Page Controls", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
-                    .help("Zoom, sharing and more")
-                    .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
+            // This one waits for the pointer. It is also in the panel next to it.
+            if isHovered, tab.isReadable, tab.reader == nil {
+                Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
             }
+            Button("Page Settings", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
+                .help("Zoom, sharing and more")
+                .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
             if tab.url?.isWeb == true {
                 let isBlocking = tab.isBlocking(on: tab.url)
                 Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }
