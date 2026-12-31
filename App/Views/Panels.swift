@@ -47,7 +47,7 @@ struct PageControls: View {
                 SwitchRow("Block ads and trackers", blocking, isOn: Binding(get: { tab.isBlockingAllowed && browser.settings.blocksAds }, set: { _ in tab.toggleBlockingForSite() }))
                     .disabled(!browser.settings.blocksAds)
             }
-            AmountRow(title: "Zoom", amount: tab.zoom.formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
+            AmountRow(title: "Zoom", amount: Double(tab.zoom).formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
                 action(tab.isBookmarked ? "Saved" : "Bookmark", tab.isBookmarked ? "bookmark.fill" : "bookmark") { window.toggleBookmark() }
                 action("Copy Link", "link") { window.copyLink() }
