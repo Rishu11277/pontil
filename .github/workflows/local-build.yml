@@ -1,4 +1,4 @@
-# Runs scripts/build.sh the way a Mac without Xcode would.
+# Runs scripts/build.sh the way it runs on people's own Macs: with and without Xcode, and with the current and the next set of tools.
 name: Local build
 on:
   push:
@@ -8,11 +8,20 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+        tools: [xcode, small]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: |
-          sudo xcode-select -s /Library/Developer/CommandLineTools; swift --version; xcrun --sdk macosx --show-sdk-version
-          bash scripts/build.sh || { tail -60 "$HOME/Library/Caches/Pontil Build/build.log"; exit 1; }
+      - env:
+          PONTIL_TOOLS: ${{ matrix.tools }}
+          PONTIL_BRANCH: ${{ github.ref_name }}
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s /Library/Developer/CommandLineTools; swift --version; xcrun --sdk macosx --show-sdk-version; ls /Library/Developer/CommandLineTools/SDKs
+          bash scripts/build.sh || { tail -60 "$HOME/Library/Caches/Pontil Build/"*.log; exit 1; }
           sleep 15; pgrep -x Pontil && ls -la ~/Desktop "/Applications/Pontil.app/Contents/Resources"
