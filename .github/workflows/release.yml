@@ -1,5 +1,7 @@
 name: Release
 on:
+  # The "Run workflow" button on the Actions tab. It builds the version set in the project, checks it and publishes it.
+  workflow_dispatch:
   push:
     tags: ["v*"]
     branches: [release-check]
@@ -70,11 +72,10 @@ jobs:
           path: dist/
           retention-days: 90
       - name: Publish
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Pontil $VERSION" --notes-file docs/release-notes.md --verify-tag
+        run: gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Pontil $VERSION" --notes-file docs/release-notes.md
       - name: Publish screenshots of the check
         if: always()
         run: |

@@ -93,7 +93,7 @@ open pontil/Pontil.xcodeproj
 | `server` | The sync server, a Cloudflare Worker with a D1 database |
 | `AppTests` | Tests that drive real windows and pages |
 
-GitHub Actions builds and tests every change on macOS 26. Pushing a tag such as `v1.0.1` builds, checks and publishes a release.
+GitHub Actions builds and tests every change on macOS 26. To publish a new version, raise `MARKETING_VERSION` in the project, then run the Release workflow from the Actions tab.
 
 ## Run your own sync server
 
