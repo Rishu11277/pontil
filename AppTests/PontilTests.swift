@@ -683,21 +683,21 @@ import WebKit
         let second = window.open(page("notes.html"), in: .newTab)
         try await loaded(second, "Notes")
         try await Task.sleep(for: .milliseconds(500))
-        let host = try #require(window.controller?.window), content = try #require(host.contentView)
+        let host = try #require(window.controller?.window)
         // Looks down the sidebar for the rows, instead of repeating the layout's numbers here.
         for y in stride(from: 100.0, to: 340, by: 10) where window.tabs.count == 2 {
-            let spot = NSPoint(x: 100, y: host.frame.height - y)
-            for type in [CGEventType.otherMouseDown, .otherMouseUp] {
-                let screen = host.convertPoint(toScreen: spot), top = NSScreen.screens[0].frame.maxY
-                let raw = try #require(CGEvent(
-                    mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: screen.x, y: top - screen.y), mouseButton: .center))
-                raw.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(host.windowNumber))
-                raw.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(host.windowNumber))
-                if let event = NSEvent(cgEvent: raw), event.window === host { NSApp.postEvent(event, atStart: false) }
+            for type in [NSEvent.EventType.otherMouseDown, .otherMouseUp] {
+                let plain = try #require(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: 100, y: host.frame.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                let raw = try #require(plain.cgEvent)
+                raw.setIntegerValueField(.mouseEventButtonNumber, value: 2)
+                let event = try #require(NSEvent(cgEvent: raw))
+                if y == 100 { print("PERF middle \(plain.buttonNumber) \(event.buttonNumber) \(event.window === host) \(event.locationInWindow) \(plain.locationInWindow)") }
+                NSApp.postEvent(event.window === host ? event : plain, atStart: false)
             }
             try await Task.sleep(for: .milliseconds(120))
         }
-        _ = content
         #expect(window.tabs.count == 1)
     }
 

@@ -38,7 +38,7 @@ final class SyncService {
         }
         poll = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(20), tolerance: .seconds(5))
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
                 if NSApp.isActive { self?.schedule(after: 0) }
             }
         }
@@ -55,8 +55,9 @@ final class SyncService {
         if new != nil { schedule(after: 0) }
     }
 
-    /// Something changed on this Mac. Waits a moment so bursts of changes travel together.
-    func changed() { schedule(after: 1.5) }
+    /// Something changed on this Mac. Bursts of changes travel together, at most once every 15 seconds, which is kind to
+    /// the battery and to the server.
+    func changed() { schedule(after: max(1.5, 15 + (lastSync?.timeIntervalSinceNow ?? -.infinity))) }
     func wake() { schedule(after: 0) }
 
     private func schedule(after delay: Double) {
