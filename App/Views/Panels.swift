@@ -443,11 +443,12 @@ struct AssistantPanel: View {
     @State private var text = ""
     @FocusState private var isFocused: Bool
 
-    private static let ideas = ["Find the tallest building in the world", "Look up how glass is blown and sum it up", "Find a simple pancake recipe"]
+    private static let ideas = [
+        "Explain how glass is blown", "What's the weather this weekend?", "Ask my team on Teams when they're free, wait for their replies, then email everyone a summary",
+    ]
 
     var body: some View {
-        @Bindable var assistant = window.assistant
-        let isAsking = assistant.mode == .ask && tab?.url?.isWeb == true
+        let assistant = window.assistant, isBusy = assistant.isAnswering && assistant.question == nil
         VStack(spacing: 12) {
             HStack(spacing: Theme.inset) {
                 ColorTile(symbol: "sparkles", color: Palette.indigo)
@@ -463,25 +464,24 @@ struct AssistantPanel: View {
                 Notice(symbol: "sparkles", title: "Not available", text: reason)
                 Spacer(minLength: 0)
             } else {
-                Segments("What the assistant does", $assistant.mode, [.act: "Do something", .ask: "Ask this page"]).disabled(assistant.isAnswering)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if assistant.messages.isEmpty { welcome(isAsking) }
+                        if assistant.messages.isEmpty { welcome }
                         ForEach(assistant.messages) { message in bubble(message) }
                         if let approval = assistant.approval {
                             ApprovalCard(approval: approval) { assistant.decide($0) }.id(approval.id)
-                        } else if assistant.isAnswering, assistant.messages.last?.role != .model || assistant.messages.last?.text.isEmpty == true {
+                        } else if isBusy, assistant.messages.last?.role != .model || assistant.messages.last?.text.isEmpty == true {
                             ProgressView().controlSize(.small)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .defaultScrollAnchor(.bottom, for: .sizeChanges).scrollIndicators(.never)
-                if assistant.isAnswering {
-                    Button("Stop", systemImage: "stop.fill") { assistant.stop() }.buttonStyle(.wideStandard)
-                } else {
-                    TextField(assistant.mode == .ask ? "Ask about this page" : "What should I do?", text: $text).focused($isFocused).field().onSubmit(send)
-                        .disabled(assistant.mode == .ask && !isAsking)
+                HStack(spacing: Theme.margin) {
+                    if !isBusy {
+                        TextField(assistant.question == nil ? "Ask, or say what to do" : "Your answer", text: $text).focused($isFocused).field().onSubmit(send)
+                    }
+                    if assistant.isAnswering { Button("Stop", systemImage: "stop.fill") { assistant.stop() }.buttonStyle(.wideStandard).fixedSize(horizontal: !isBusy, vertical: false) }
                 }
             }
         }
@@ -492,32 +492,30 @@ struct AssistantPanel: View {
             return .handled
         })
         .onAppear { isFocused = true }
-        .onChange(of: assistant.isAnswering) { _, isBusy in if !isBusy { isFocused = true } }
+        .onChange(of: isBusy) { _, isBusy in if !isBusy { isFocused = true } }
     }
 
     private func send() {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         text = ""
         isFocused = true
-        if window.assistant.mode == .act { window.assistant.act(words, in: window) } else if let tab { window.assistant.ask(words, about: tab) }
+        window.assistant.take(words, in: window)
     }
 
-    @ViewBuilder private func welcome(_ isAsking: Bool) -> some View {
-        if window.assistant.mode == .ask {
-            Text(isAsking ? "Apple Intelligence reads this page on your Mac. Nothing is sent anywhere." : "Open a page to ask about it.").foregroundStyle(.secondary)
-            if isAsking, let tab { Button("Summarize This Page", systemImage: "text.line.3.summary") { window.assistant.summarize(tab) }.buttonStyle(.standard) }
-        } else {
-            Text("I can search, open pages, read them, click and fill in forms. I work on your Mac with Apple Intelligence, and I ask before anything that sends, buys, changes or deletes.")
-                .foregroundStyle(.secondary)
-            VStack(spacing: 4) {
-                ForEach(Self.ideas, id: \.self) { idea in
-                    Button { window.assistant.act(idea, in: window) } label: {
-                        Text(idea).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset).padding(.vertical, 8)
-                    }
-                    .buttonStyle(RowButtonStyle(rest: Theme.rest))
-                }
-            }
+    @ViewBuilder private var welcome: some View {
+        Text("Ask me anything. When it takes a website or one of your accounts, I use the browser for you. I run on your Mac with Apple Intelligence, and I ask before I send, buy, change or delete anything.")
+            .foregroundStyle(.secondary)
+        VStack(spacing: 4) {
+            if tab?.url?.isWeb == true { idea("Summarize this page") }
+            ForEach(Self.ideas, id: \.self) { idea($0) }
         }
+    }
+
+    private func idea(_ words: String) -> some View {
+        Button { window.assistant.take(words, in: window) } label: {
+            Text(words).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset).padding(.vertical, 8)
+        }
+        .buttonStyle(RowButtonStyle(rest: Theme.rest))
     }
 
     @ViewBuilder private func bubble(_ message: Assistant.Message) -> some View {
@@ -539,6 +537,10 @@ struct AssistantPanel: View {
                         .padding(.horizontal, Theme.inset).frame(height: Theme.control)
                     }
                     .buttonStyle(RowButtonStyle(rest: Theme.rest)).help(source.absoluteString)
+                }
+                if let request = message.unchecked, message.id == window.assistant.messages.last?.id, !window.assistant.isAnswering {
+                    Button("Look It Up", systemImage: "magnifyingglass") { window.assistant.lookUp(request, in: window) }.buttonStyle(.standard)
+                        .help("This answer comes from Apple's model alone. Check it on the web.")
                 }
             }
         case .step:
@@ -563,12 +565,13 @@ private struct ApprovalCard: View {
                 ColorTile(symbol: "hand.raised.fill", color: Palette.orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(approval.question).font(Theme.heading)
-                    Text(approval.detail).foregroundStyle(.secondary)
+                    ScrollView { Text(approval.detail).foregroundStyle(.secondary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack {
-                Button("Allow") { decide(true) }.buttonStyle(.main)
-                Button("Don't Allow") { decide(false) }.buttonStyle(.standard)
+                Button(approval.yes) { decide(true) }.buttonStyle(.main)
+                Button(approval.no) { decide(false) }.buttonStyle(.standard)
             }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()

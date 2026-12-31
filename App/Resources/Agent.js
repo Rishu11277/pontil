@@ -3,7 +3,7 @@ globalThis.pontilAgent ??= (() => {
   "use strict";
   let nodes = [];
   const clean = (text, limit = 70) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
-  const kinds = "a[href], button, input, textarea, select, summary, [contenteditable=''], [contenteditable=true], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option], [role=combobox], [role=searchbox], [role=textbox]";
+  const kinds = "a[href], button, input, textarea, select, summary, [contenteditable=''], [contenteditable=true], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option], [role=combobox], [role=searchbox], [role=textbox], [role=row], [role=treeitem], [role=listitem][tabindex]";
 
   const isShown = (node) => {
     const box = node.getBoundingClientRect();
@@ -21,7 +21,7 @@ globalThis.pontilAgent ??= (() => {
     const by = node.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ");
     const isButton = node instanceof HTMLInputElement && ["submit", "button", "reset", "image"].includes(node.type);
     // What the person sees comes first. A label that only a machine reads must not hide what a button really says.
-    const seen = isField(node) || isButton || node instanceof HTMLSelectElement ? "" : clean(node.innerText);
+    const seen = isField(node) || isButton || node instanceof HTMLSelectElement ? "" : clean(node.innerText, kindOf(node) === "row" ? 130 : 70);
     if (seen.length > 1) return seen;
     return clean(node.getAttribute("aria-label")) || clean(by) || clean([...(node.labels ?? [])].map((label) => label.innerText).join(" "))
       || (isButton ? clean(node.value || node.alt) : "") || clean(node.placeholder) || (isField(node) ? "" : clean(node.innerText)) || clean(node.title)
@@ -52,6 +52,7 @@ globalThis.pontilAgent ??= (() => {
     if (isField(node)) return "field";
     if (node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type)) return node.type;
     if (["checkbox", "radio", "switch", "tab", "option"].includes(role)) return role;
+    if (["row", "treeitem", "listitem"].includes(role)) return "row";
     return node instanceof HTMLAnchorElement || role === "link" ? "link" : "button";
   };
 

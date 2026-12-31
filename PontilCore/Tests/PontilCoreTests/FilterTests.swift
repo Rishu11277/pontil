@@ -74,7 +74,7 @@ import WebKit
         // Names in document formats, examples in text fields, and pages on the person's own Mac. None of these is ever contacted.
         let names: Set<String> = ["www.w3.org", "www.apple.com", "www.iab.net", "example.com", "en.wikipedia.org", "localhost", "nothing.invalid"]
         // Results and the store open as pages, when someone asks for them.
-        let stores: Set<String> = [ChromeStore.page.host()!, FirefoxStore.page.host()!]
+        let stores: Set<String> = [ChromeStore.page.host()!, FirefoxStore.page.host()!, "mail.google.com", "outlook.office.com", "teams.microsoft.com"]
         let searches = SearchEngine.allCases.compactMap { $0.searchURL(for: "x").host() }
         let known = names.union(stores).union(Connection.all.flatMap(\.servers)).union(searches)
         var unknown: Set<String> = [], count = 0

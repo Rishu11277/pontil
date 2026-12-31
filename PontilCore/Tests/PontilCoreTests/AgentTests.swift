@@ -97,4 +97,34 @@ struct AgentTests {
         #expect(Passages.tokens(String(repeating: "a", count: 300)) == 100)
         #expect(Passages.split(String(repeating: "玻", count: 1_000), tokens: 100).allSatisfy { Passages.tokens($0) <= 101 })
     }
+
+    @Test func knowsWhatARequestNeeds() {
+        for request in ["Summarize this page", "What does this article say about cost?"] { #expect(AgentRules.hint(request) == .page, "\(request)") }
+        for request in ["Open example.com", "Search for glass schools", "Check my email", "What's the weather tomorrow?", "Send Maya a note in Gmail"] { #expect(AgentRules.hint(request) == .browser, "\(request)") }
+        for request in ["Explain how rainbows form", "Write a thank-you note to my teacher", "What is 15% of 80?", "Should I rent or own?"] { #expect(AgentRules.hint(request) == nil, "\(request)") }
+        #expect(AgentRules.topics("Ask the team on Teams, wait for replies, then email a summary") == [.mail, .chat, .waiting])
+        #expect(AgentRules.topics("Find a pancake recipe") == [])
+        #expect(AgentRules.isLong("Ask Maya and Leo on Teams when they are free, then email everyone the best time"))
+        #expect(!AgentRules.isLong("Find a simple pancake recipe"))
+    }
+
+    @Test func onlyRealPlacesCountAsNamed() {
+        func named(_ host: String, _ request: String) -> Bool { AgentRules.isNamed(URL(string: "https://\(host)/")!, in: request) }
+        #expect(named("mail.google.com", "Look in Gmail") && named("teams.microsoft.com", "Ask on Teams") && named("outlook.office.com", "Use Outlook"))
+        // Strangers can make pages at these, with any name they like.
+        #expect(!named("forms.google.com", "Look in Gmail") && !named("docs.google.com", "Look in Gmail") && !named("gmail.github.io", "Look in Gmail"))
+        #expect(!named("sites.google.com", "Look in Gmail") && !named("teams.weebly.com", "Ask on Teams"))
+        #expect(!AgentRules.isSameSite(URL(string: "https://mail.google.com"), URL(string: "https://sites.google.com")))
+    }
+
+    @Test func draftsHoldWhatWasApproved() {
+        let letter = Letter(to: ["maya@example.com", "leo+work@example.com"], subject: "Lunch & more", body: "1 + 1 = 2\nSee you?")
+        let mail = letter.email(request: "Email them"), items = URLComponents(url: mail, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(mail.host() == "mail.google.com" && items.first { $0.name == "to" }?.value == "maya@example.com,leo+work@example.com")
+        #expect(items.first { $0.name == "body" }?.value == letter.body && !mail.absoluteString.contains("+"))
+        #expect(letter.email(request: "Email them with Outlook").host() == "outlook.office.com")
+        #expect(letter.chat.absoluteString.hasPrefix("https://teams.microsoft.com/l/chat/0/0?users=maya@example.com,leo%2Bwork@example.com"))
+        #expect(Letter.addresses(in: "Maya <maya@example.com>, MAYA@example.com; leo@a.co.uk.") == ["maya@example.com", "leo@a.co.uk"])
+        #expect(Letter.inbox("from:maya newer_than:2d", request: "").absoluteString == "https://mail.google.com/mail/u/0/#search/from%3Amaya%20newer%5Fthan%3A2d")
+    }
 }

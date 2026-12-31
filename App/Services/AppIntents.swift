@@ -57,8 +57,7 @@ struct AssistantIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult {
         let window = Browser.shared.regularWindow ?? Browser.shared.openWindow()
         if !window.isAssistantVisible { window.toggleAssistant() }
-        window.assistant.mode = .act
-        window.assistant.act(request, in: window)
+        window.assistant.take(request, in: window)
         return .result()
     }
 }

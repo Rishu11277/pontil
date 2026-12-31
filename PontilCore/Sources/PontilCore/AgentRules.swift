@@ -128,15 +128,61 @@ public enum AgentRules {
         guard parts.count > 2 else { return parts.joined(separator: ".") }
         let isPair = parts.last!.count == 2 && ["co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go"].contains(parts[parts.count - 2])
         // Anyone can have a page on these, so each name there is a site of its own.
-        let isShared = ["github.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "blogspot.com", "web.app", "herokuapp.com"].contains(parts.suffix(2).joined(separator: "."))
-        return parts.suffix(isPair || isShared ? 3 : 2).joined(separator: ".")
+        return parts.suffix(isPair || shared.contains(parts.suffix(2).joined(separator: ".")) ? 3 : 2).joined(separator: ".")
     }
+
+    /// Google and Microsoft are here too: mail and a form that a stranger made should not count as one site.
+    private static let shared: Set<String> = [
+        "github.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "blogspot.com", "web.app", "herokuapp.com", "google.com", "microsoft.com", "cloud.microsoft",
+        "office.com", "office365.com", "live.com", "sharepoint.com", "notion.site", "wixsite.com", "weebly.com", "wordpress.com", "substack.com", "tumblr.com", "myshopify.com",
+    ]
+
+    /// What people call these places, and where they are.
+    public static let mailSites: Set<String> = ["mail.google.com", "outlook.office.com", "outlook.office365.com", "outlook.live.com", "outlook.cloud.microsoft"]
+    public static let chatSites: Set<String> = ["teams.microsoft.com", "teams.cloud.microsoft", "teams.live.com"]
+    private static let places: [String: Set<String>] = [
+        "gmail": ["mail.google.com"], "outlook": mailSites, "hotmail": mailSites, "inbox": mailSites, "email": mailSites, "emails": mailSites, "mail": mailSites, "teams": chatSites,
+        "calendar": ["calendar.google.com", "outlook.office.com"], "google": ["www.google.com"], "docs": ["docs.google.com"], "drive": ["drive.google.com"],
+    ]
 
     /// Whether the person named this site in the request, by address or by name.
     public static func isNamed(_ url: URL, in request: String) -> Bool {
         guard let host = url.host() else { return false }
-        let site = site(host), name = site.split(separator: ".").first.map(String.init) ?? site
-        return request.localizedCaseInsensitiveContains(site) || (name.count > 2 && words(request).contains(name))
+        let site = site(host), parts = site.split(separator: "."), said = words(request)
+        if request.localizedCaseInsensitiveContains(site) || said.contains(where: { places[$0]?.contains(host) == true }) { return true }
+        // Anyone can pick the first word of an address at a shared place.
+        guard !shared.contains(parts.suffix(2).joined(separator: ".")), let name = parts.first.map(String.init) else { return false }
+        return name.count > 2 && said.contains(name)
+    }
+
+    // MARK: What a request is about
+
+    public enum Hint { case page, browser }
+    public struct Topics: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let mail = Topics(rawValue: 1), chat = Topics(rawValue: 2), waiting = Topics(rawValue: 4)
+    }
+
+    /// Requests that say plainly what they need. The model decides about all others.
+    public static func hint(_ request: String) -> Hint? {
+        if request.firstMatch(of: /\b(?:this|the\s(?:open|current))\s(?:page|article|site|website|post|video|recipe|story|product)\b|^\s*summari[sz]e\s(?:this|it)\b/.ignoresCase()) != nil { return .page }
+        let plain = /\b[a-z0-9-]+\.(?:com|org|net|edu|gov|io|dev|app|ai|co|uk|de|in)\b|^\s*(?:please\s)?(?:open|go\sto|visit|search|look\sup|look\sfor|find\sme|check\smy|order|buy\sme|book\s(?:a|me)|send|reply\sto|log\sin|sign\sin)\b|\b(?:gmail|outlook|microsoft\steams|my\s(?:inbox|e-?mails?|calendar|account))\b|\b(?:search\sthe\sweb|on\sthe\sweb|online|latest|right\snow|breaking\snews|weather)\b/
+        return request.firstMatch(of: plain.ignoresCase()) != nil ? .browser : nil
+    }
+
+    public static func topics(_ request: String) -> Topics {
+        var result: Topics = []
+        if request.firstMatch(of: /\b(?:e-?mails?|e-?mailed|gmail|mail|inbox|outlook|hotmail|letters?|newsletters?)\b/.ignoresCase()) != nil { result.insert(.mail) }
+        if request.firstMatch(of: /\b(?:teams|chats?|dms?|messages?)\b/.ignoresCase()) != nil { result.insert(.chat) }
+        if request.firstMatch(of: /\b(?:wait|until|once|repl(?:y|ies|ied)|respon(?:d|ds|ded|se|ses)|answers?|rsvps?|hear\sback)\b/.ignoresCase()) != nil { result.insert(.waiting) }
+        return result
+    }
+
+    /// Whether a request may need several parts.
+    public static func isLong(_ request: String) -> Bool {
+        let count = words(request).count
+        return count > 16 || (count > 7 && request.firstMatch(of: /\b(?:then|after\sthat|afterwards|once|and\sthen|finally)\b|\band\b.*\band\b|;|\n/.ignoresCase()) != nil)
     }
 
     /// An answer without links or pictures of the model's making. Pontil adds the real sources itself.
