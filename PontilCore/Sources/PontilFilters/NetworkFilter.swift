@@ -56,7 +56,14 @@ struct NetworkFilter {
         let (pattern, options) = Self.divide(body)
         self.pattern = pattern
         isPlainExpression = pattern.utf8.count > 2 && pattern.hasPrefix("/") && pattern.hasSuffix("/")
-        guard !options.isEmpty else { return }
+        guard !options.isEmpty else {
+            // An option that Pontil does not know is not part of the address.
+            if !isPlainExpression, let dollar = pattern.lastIndex(of: "$") {
+                let name = pattern[pattern.index(after: dollar)...].prefix { $0 != "," && $0 != "=" }
+                if !name.isEmpty, name.allSatisfy({ $0.isLowercase || $0.isNumber || "~-_".contains($0) }) { return nil }
+            }
+            return
+        }
         for option in FilterText.split(options, at: ",") {
             guard read(FilterText.trimmed(option)) else { return nil }
         }

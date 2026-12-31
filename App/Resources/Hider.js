@@ -167,7 +167,7 @@ function pontilHide(rules) {
       return list;
     }),
     having: (nodes, inner, wanted) => nodes.filter((node) => inner.some((tasks) => run(tasks, [node], true).length > 0) === wanted),
-    unlike: (nodes, inner) => nodes.filter((node) => !inner.some((tasks) => run(tasks, [document]).includes(node))),
+    unlike: (nodes, inner) => nodes.filter((node) => !inner.some((tasks) => run(tasks, [tasks[0]?.[0] === "select" ? document : node]).includes(node))),
     others: (nodes) => {
       const kept = new Set();
       for (const node of nodes) { for (let up = node; up; up = up.parentElement) kept.add(up); node.querySelectorAll("*").forEach((child) => kept.add(child)); }

@@ -202,19 +202,17 @@ function pontilShield(calls) {
     };
   }
 
-  /// The JSONPath subset that lists use to remove or change parts of data: `..node[?.type=="Ad"]` or `.config.ads=false`.
+  /// The path syntax that lists use to remove or change parts of data: `..node[?.type=="Ad"]` or `.config.ads=false`.
+  /// Tests in brackets are about the value found so far, so they can follow each other.
   function editor(query) {
-    let rest = query.trim(), change = null;
-    const assignment = splitAssignment(rest);
-    if (assignment) [rest, change] = assignment;
-    const steps = parseSteps(rest);
+    const [path, change] = splitChange(query.trim().replace(/^v2:/, ""));
+    const steps = parseSteps(path);
     return (object) => {
       if (object === null || typeof object !== "object" || !steps) return 0;
-      const holder = { root: object };
-      const places = follow([[holder, "root"]], steps);
+      const places = follow([[{ root: object }, "root"]], steps, change?.kind === "=");
       for (const [owner, key] of places.reverse()) {
         if (!change) { Array.isArray(owner) ? owner.splice(Number(key), 1) : delete owner[key]; continue; }
-        const value = structuredCloneSafe(change.value);
+        const value = change.value && typeof change.value === "object" ? parseJSON(writeJSON(change.value)) : change.value;
         if (change.kind === "=") owner[key] = value;
         else if (change.kind === "+=" && owner[key] && typeof owner[key] === "object") Object.assign(owner[key], value);
         else if (change.kind === "repl" && typeof owner[key] === "string") owner[key] = owner[key].replace(change.from, change.to);
@@ -222,25 +220,33 @@ function pontilShield(calls) {
       return places.length;
     };
   }
-  const structuredCloneSafe = (value) => (value && typeof value === "object" ? parseJSON(writeJSON(value)) : value);
-  function splitAssignment(text) {
+  /// Walks over text with everything in quotes, brackets and expressions skipped.
+  function scan(text, start, visit) {
     let depth = 0, quote = "";
-    for (let index = 0; index < text.length; index++) {
+    for (let index = start; index < text.length; index++) {
       const letter = text[index];
-      if (quote) { if (letter === quote && text[index - 1] !== "\\") quote = ""; continue; }
-      if (letter === '"' || letter === "'") quote = letter;
-      else if (letter === "[") depth++;
-      else if (letter === "]") depth--;
-      else if (depth === 0 && letter === "=") {
-        const isAdding = text[index - 1] === "+", value = text.slice(index + 1), path = text.slice(0, isAdding ? index - 1 : index);
-        const replace = /^repl\((.+)\)$/s.exec(value);
-        try {
-          if (replace) { const rule = parseJSON(replace[1]); return [path, { kind: "repl", from: rule.regex ? new Expression(rule.regex, rule.flags) : rule.pattern, to: rule.replacement ?? "" }]; }
-          return [path, { kind: isAdding ? "+=" : "=", value: parseJSON(value) }];
-        } catch { return [path, { kind: "=", value: value }]; }
-      }
+      if (letter === "\\") { index++; continue; }
+      if (quote) { if (letter === quote) quote = ""; continue; }
+      if (letter === '"' || letter === "'") { quote = letter; continue; }
+      if (letter === "/" && /[.=]/.test(text[index - 1] ?? "")) { quote = "/"; continue; }
+      if (letter === "[") depth++;
+      if (letter === "]") depth--;
+      if (visit(letter, depth, index)) return index;
     }
-    return null;
+    return text.length;
+  }
+  function splitChange(text) {
+    const place = scan(text, 0, (letter, depth) => letter === "=" && depth === 0);
+    if (place === text.length) return [text, null];
+    const isAdding = text[place - 1] === "+", path = text.slice(0, isAdding ? place - 1 : place), value = text.slice(place + 1);
+    const replace = /^repl\((.+)\)$/s.exec(value);
+    try {
+      if (replace) {
+        const rule = parseJSON(replace[1]), body = rule.regex?.replace(/^\/(.+)\/$/s, "$1");
+        return [path, { kind: "repl", from: body ? new Expression(body, rule.flags ?? "") : rule.pattern, to: rule.replacement ?? "" }];
+      }
+      return [path, { kind: isAdding ? "+=" : "=", value: parseJSON(value) }];
+    } catch { return [path, { kind: "=", value }]; }
   }
   function parseSteps(text) {
     const steps = [];
@@ -248,57 +254,72 @@ function pontilShield(calls) {
     while (index < text.length) {
       let isDeep = false;
       if (text.startsWith("..", index)) { isDeep = true; index += 2; } else if (text[index] === ".") index++;
+      if (index >= text.length) break;
       if (text[index] === "[") {
-        let depth = 0, end = index, quote = "";
-        for (; end < text.length; end++) {
-          const letter = text[end];
-          if (quote) { if (letter === quote) quote = ""; continue; }
-          if (letter === '"' || letter === "'") quote = letter;
-          else if (letter === "[") depth++;
-          else if (letter === "]" && --depth === 0) break;
-        }
-        const inner = text.slice(index + 1, end);
+        const end = scan(text, index, (letter, depth) => letter === "]" && depth === 0), inner = text.slice(index + 1, end);
         index = end + 1;
-        if (inner[0] === "?") steps.push({ isDeep, test: parseTest(inner.slice(1)) });
-        else steps.push({ isDeep, keys: inner === "*" ? null : inner.split(",").map((key) => key.trim().replace(/^["']|["']$/g, "")) });
+        if (inner[0] === "?") { steps.push({ test: parseTest(inner.slice(1)) }); continue; }
+        const names = inner === "*" ? null : inner.split(",").map((key) => key.trim().replace(/^["']|["']$/g, ""));
+        steps.push({ isDeep, name: names?.length === 1 ? names[0] : undefined, matches: names ? (key) => names.includes(key) : () => true });
+      } else if (text[index] === "/") {
+        let end = index + 1;
+        while (end < text.length && text[end] !== "/") end += text[end] === "\\" ? 2 : 1;
+        const wanted = expression(text.slice(index, end + 1));
+        index = end + 1;
+        steps.push({ isDeep, matches: (key) => wanted.test(key) });
       } else {
         const name = /^[^.[]+/.exec(text.slice(index));
         if (!name) return null;
         index += name[0].length;
-        steps.push({ isDeep, keys: name[0] === "*" ? null : [name[0]] });
+        steps.push(name[0] === "*" ? { isDeep, matches: () => true } : { isDeep, name: name[0], matches: (key) => key === name[0] });
       }
     }
     return steps;
   }
   function parseTest(text) {
     const negated = text[0] === "!", body = negated ? text.slice(1) : text;
-    const found = /^(.*?)(==|!=|\^=|\$=|\*=|>=|<=|>|<)("(?:[^"\\]|\\.)*"|'[^']*'|[^\]]+)$/s.exec(body);
-    const steps = parseSteps(found ? found[1] : body);
+    // `*` is also a step, so only `*=` counts as a comparison.
+    let place;
+    for (place = 0; place < body.length; place++) {
+      const end = scan(body, place, (letter, depth) => depth === 0 && /[=<>!^$*]/.test(letter));
+      place = end;
+      if (end >= body.length || body[end] !== "*" || body[end + 1] === "=") break;
+    }
+    const found = /^(==|!=|\^=|\$=|\*=|>=|<=|>|<|=)(.*)$/s.exec(body.slice(place)), steps = parseSteps(found ? body.slice(0, place) : body);
     let wanted;
-    if (found) try { wanted = parseJSON(found[3].replace(/^'(.*)'$/s, '"$1"')); } catch { wanted = found[3]; }
+    if (found) {
+      const value = found[2].trim().replace(/^'(.*)'$/s, (_, inner) => writeJSON(inner));
+      if (/^\/.+\/[a-z]*$/s.test(value)) wanted = expression(value);
+      else try { wanted = parseJSON(value); } catch { wanted = value; }
+    }
     const compare = {
-      "==": (a) => a === wanted, "!=": (a) => a !== wanted, "^=": (a) => String(a).startsWith(wanted), "$=": (a) => String(a).endsWith(wanted),
+      "=": (a) => (wanted instanceof RegExp ? wanted.test(String(a)) : a === wanted), "==": (a) => a === wanted, "!=": (a) => a !== wanted, "^=": (a) => String(a).startsWith(wanted), "$=": (a) => String(a).endsWith(wanted),
       "*=": (a) => String(a).includes(wanted), ">": (a) => a > wanted, "<": (a) => a < wanted, ">=": (a) => a >= wanted, "<=": (a) => a <= wanted,
     };
     return (value) => {
       if (!steps) return false;
-      const places = steps.length === 0 ? [[{ value }, "value"]] : value && typeof value === "object" ? follow([[{ value }, "value"]], steps) : [];
-      return places.some(([owner, key]) => (found ? compare[found[2]](owner[key]) : true)) !== negated;
+      return follow([[{ value }, "value"]], steps).some(([owner, key]) => (found ? compare[found[1]](owner[key]) : true)) !== negated;
     };
   }
-  function follow(places, steps) {
-    for (const step of steps) {
+  function follow(places, steps, createsLast = false) {
+    steps.forEach((step, position) => {
+      if (step.test) { places = places.filter(([owner, key]) => step.test(owner[key])); return; }
       const next = [];
       const look = (value, depth) => {
-        if (value === null || typeof value !== "object" || depth > 60) return;
+        if (value === null || typeof value !== "object" || depth > 80) return;
         for (const key of Object.keys(value)) {
-          if (step.test ? step.test(value[key]) : !step.keys || step.keys.includes(key)) next.push([value, key]);
+          if (step.matches(key)) next.push([value, key]);
           if (step.isDeep) look(value[key], depth + 1);
         }
       };
-      for (const [owner, key] of places) look(owner[key], 0);
+      for (const [owner, key] of places) {
+        const value = owner[key];
+        // Setting a switch that the page left out has to work too.
+        if (createsLast && position === steps.length - 1 && step.name && !step.isDeep && value && typeof value === "object" && !Array.isArray(value)) next.push([value, step.name]);
+        else look(value, 0);
+      }
       places = next;
-    }
+    });
     return places;
   }
 
@@ -372,7 +393,7 @@ function pontilShield(calls) {
     const Base = page.XMLHttpRequest, Changed = make(Base);
     define(Changed, "name", { value: "XMLHttpRequest" });
     Changed.toString = toText.bind(NativeXHR);
-    Changed.prototype[Symbol.toStringTag] = "XMLHttpRequest";
+    define(Changed.prototype, Symbol.toStringTag, { configurable: true, value: "XMLHttpRequest" });
     page.XMLHttpRequest = Changed;
   }
   function preventXHR(needle, body, trusted) {
@@ -515,7 +536,7 @@ function pontilShield(calls) {
     };
     watch(chain, (owner, name, old) => {
       let value = old && "value" in old ? old.value : undefined;
-      if (!old && name in owner && !(owner === page)) value = owner[name];
+      if (!old && name in owner) try { value = owner[name]; } catch {}
       return {
         get() { check(); return old?.get ? old.get.call(this) : value; },
         set(next) { check(); old?.set ? old.set.call(this, next) : (value = next); },
@@ -1063,12 +1084,8 @@ function pontilShield(calls) {
       wrap(chain, (target, self, args) => { const result = reflect.apply(target, self, args); return result instanceof Promise ? result.then(edit) : edit(result); });
     },
     "edit-object-on-setter": (chain, query = "") => {
-      const isNew = query.startsWith("v2:"), edit = isNew ? null : editor(query), keys = isNew ? /^v2:\$?\.\/(.+)\/$/.exec(query) : null;
-      const change = (value) => {
-        if (edit) edit(value);
-        else if (keys && value && typeof value === "object") for (const key of Object.keys(value)) if (new Expression(keys[1]).test(key)) delete value[key];
-        return value;
-      };
+      const edit = editor(query);
+      const change = (value) => { edit(value); return value; };
       watch(chain, (owner, name, old) => { let value = change(old?.value); return { get: () => value, set(next) { value = change(next); } }; });
     },
     "href-sanitizer": (selector, from = "text") => {
