@@ -24,14 +24,24 @@ jobs:
       - name: Serve the test site
         run: nohup python3 -m http.server 8080 --directory AppTests/Site > /tmp/site.log 2>&1 &
       - name: Test
+        timeout-minutes: 9
         run: |
           set -o pipefail
+          # If the app hangs, record where.
+          (sleep 330; pgrep -x Pontil > /dev/null && sample Pontil 2 -file /tmp/sample.txt > /dev/null 2>&1) &
           TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE \
           xcodebuild test-without-building -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
-            -derivedDataPath build -parallel-testing-enabled NO 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal" 
+            -derivedDataPath build -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal" 
+      - name: Explain a hang
+        if: failure()
+        run: |
+          grep -aE "◇|✔|✘" /tmp/test.log | tail -4
+          if [ -f /tmp/sample.txt ]; then grep -A 70 "com.apple.main-thread" /tmp/sample.txt | cut -c1-170 | head -90; fi
       - name: Screenshots
         if: always()
         run: |
+          pkill -9 -x Pontil || true
           APP=build/Build/Products/Debug/Pontil.app
           mkdir -p shots
           osascript -e 'tell application "Finder" to close every window' || true

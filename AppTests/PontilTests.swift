@@ -433,12 +433,14 @@ import WebKit
     private func click(_ window: WindowModel, x: CGFloat, y: CGFloat) throws {
         let host = try #require(window.controller?.window)
         let spot = NSPoint(x: x, y: host.frame.height - y)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
                 with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            NSApp.sendEvent(event)
         }
+        // AppKit controls wait inside the press for the release, so the release has to be in the queue already.
+        NSApp.postEvent(try event(.leftMouseUp), atStart: false)
+        NSApp.sendEvent(try event(.leftMouseDown))
     }
 
     private func press(_ window: WindowModel, _ key: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws {
