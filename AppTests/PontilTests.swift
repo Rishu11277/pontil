@@ -603,7 +603,7 @@ import WebKit
         try await until("they come back") { host.standardWindowButton(.closeButton)?.isHidden == false }
         try await Task.sleep(for: .milliseconds(500))
         try click(window, x: 90, y: Theme.margin + Theme.control + Theme.margin + Theme.control / 2)
-        try await until("the address opens the command bar") { window.commandBar != nil }
+        try await until("the address can be typed over right where it is") { window.commandBar?.place == .address && window.commandBar?.text == tab.url?.absoluteString }
         window.hideCommandBar()
     }
 
@@ -613,7 +613,11 @@ import WebKit
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
         try press(window, "t", .command, code: 17)
-        try await until("⌘T opens the command bar") { window.commandBar != nil }
+        try await until("⌘T shows the start page, ready to type in") { window.commandBar?.place == .start && window.currentTab == nil }
+        try press(window, "\u{1B}", code: 53)
+        try await until("Escape goes back to the page") { window.commandBar == nil && window.currentTab === tab }
+        try press(window, "t", .command, code: 17)
+        try await until("⌘T works again") { window.commandBar?.place == .start }
         try await Task.sleep(for: .milliseconds(200))
         window.commandBar?.text = page("notes.html").absoluteString
         try press(window, "\r", code: 36)

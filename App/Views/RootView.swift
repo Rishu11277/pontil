@@ -54,6 +54,11 @@ struct RootView: View {
             chrome
             overlays
         }
+        .overlayPreferenceValue(FieldPlace.self) { place in
+            if let model = window.commandBar, let place {
+                GeometryReader { proxy in SuggestionList(model: model, field: proxy[place], area: proxy.size) }
+            }
+        }
     }
 
     @ViewBuilder private var chrome: some View {
@@ -65,7 +70,7 @@ struct RootView: View {
                 .modifier(OverPage(isActive: isOverPage))
                 .padding(Theme.margin)
                 .transition(.move(edge: .leading).combined(with: .opacity))
-                .onHover { if !$0, window.isSidebarPeeking { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
+                .onHover { if !$0, window.isSidebarPeeking, window.commandBar == nil { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
         }
         if !isTop, !window.isSidebarVisible, !window.isSidebarPeeking {
             // With the sidebar away, resting the pointer on the left edge brings it back for a moment.
@@ -118,13 +123,6 @@ struct RootView: View {
         .allowsHitTesting(false)
 
         if let tab = window.peek { PeekView(window: window, tab: tab).transition(.scale(scale: 0.94).combined(with: .opacity)) }
-
-        if let model = window.commandBar {
-            Color.black.opacity(0.001).onTapGesture { window.hideCommandBar() }
-            CommandBar(model: model)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
-        }
     }
 }
 

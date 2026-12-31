@@ -259,7 +259,7 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
     ) {
         let window = configuration.window as? WindowModel ?? Browser.shared.regularWindow ?? Browser.shared.openWindow()
         guard let url = configuration.url else {
-            window.showCommandBar(.newTab)
+            window.newTab()
             return completionHandler(nil, nil)
         }
         completionHandler(window.open(url, in: configuration.shouldBeActive ? .newTab : .background), nil)

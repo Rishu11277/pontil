@@ -244,8 +244,8 @@ private struct GeneralSettings: View {
             }
             Section("Windows") {
                 SettingRow("When Pontil opens") { Choice("When Pontil opens", $browser.settings.startup, [.restore: "Bring back my windows", .fresh: "Start fresh"]) }
-                SettingRow("New tabs show") { Choice("New tabs show", $browser.settings.newTab, [.commandBar: "The command bar", .startPage: "The start page"]) }
-                SettingRow("Open Pontil from any app", "Brings up the command bar wherever you are") {
+                SettingRow("New tabs show") { Choice("New tabs show", $browser.settings.newTab, [.startPage: "The start page", .commandBar: "The page I'm on"]) }
+                SettingRow("Open Pontil from any app", "Starts a new tab wherever you are") {
                     Choice("Open Pontil from any app", $browser.settings.globalShortcut, GlobalShortcut.Choice.allCases.map(\.rawValue)) { value in GlobalShortcut.Choice(rawValue: value)?.name ?? value }
                 }
                 SwitchRow("Ask before quitting", isOn: $browser.settings.confirmsQuit)

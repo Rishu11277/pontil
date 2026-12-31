@@ -1,6 +1,6 @@
 import Foundation
 
-/// Evaluates simple arithmetic typed into the command bar, such as `12 * (3 + 4)` or `15% of 80`.
+/// Evaluates simple arithmetic typed into the address field, such as `12 * (3 + 4)` or `15% of 80`.
 public enum Calculator {
     public static func evaluate(_ text: String) -> Double? {
         var input = text.lowercased().replacing("×", with: "*").replacing("÷", with: "/").replacing("−", with: "-")

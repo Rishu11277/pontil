@@ -206,16 +206,7 @@ struct StartPage: View {
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
                 }
             }
-            Button { window.showCommandBar(.newTab) } label: {
-                HStack(spacing: Theme.inset) {
-                    Image(systemName: "magnifyingglass").font(Theme.symbol).frame(width: Theme.icon)
-                    Text("Search or enter an address")
-                    Spacer()
-                    Text(Command.newTab.combo?.symbols ?? "").foregroundStyle(.tertiary)
-                }
-                .foregroundStyle(.secondary).padding(.horizontal, 16).frame(width: 448, height: 48).contentShape(.rect)
-            }
-            .buttonStyle(.plain).card()
+            StartField(window: window)
 
             let pins = window.isPrivate || !browser.settings.startShowsPins ? [] : browser.pins(in: window.spaceID)
             if !pins.isEmpty {
@@ -253,6 +244,38 @@ struct StartPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(.rect)
         .gesture(WindowDragGesture())
+    }
+}
+
+/// The field in the middle of the start page.
+private struct StartField: View {
+    let window: WindowModel
+
+    var body: some View {
+        let typing = window.commandBar.flatMap { $0.place == .start ? $0 : nil }
+        Group {
+            if let typing {
+                row { AddressEditor(model: typing, size: 15) }
+            } else {
+                Button { window.showCommandBar(.newTab) } label: {
+                    row {
+                        Text(window.isPrivate ? "Search privately or enter an address" : "Search or enter an address").font(.system(size: 15)).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .card().typingRing(isActive: typing != nil, radius: Theme.panelRadius)
+    }
+
+    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: Theme.inset) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).frame(width: 18)
+            content()
+        }
+        .padding(.horizontal, 16).frame(width: 448, height: 48)
     }
 }
 

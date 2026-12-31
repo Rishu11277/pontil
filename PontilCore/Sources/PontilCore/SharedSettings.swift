@@ -7,7 +7,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var customSearch = ""
     public var showsSuggestions = true
     public var startup: Startup = .restore
-    public var newTab: NewTab = .commandBar
+    public var newTab: NewTab = .startPage
     public var asksWhereToSave = false
     public var downloadFolder = ""
     public var confirmsQuit = false

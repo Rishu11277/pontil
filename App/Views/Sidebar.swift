@@ -72,60 +72,75 @@ private struct ResizeHandle: View {
     }
 }
 
-/// The current address. Click to edit it, or point at it for the page's controls.
+/// The current address. Click to type right in it, or point at it for the page's controls.
 struct AddressField: View {
     let window: WindowModel
     @State private var isHovered = false
 
     var body: some View {
         let tab = window.currentTab
+        let typing = window.commandBar.flatMap { $0.place == .address ? $0 : nil }
         HStack(spacing: 0) {
-            Button { window.showCommandBar(tab == nil ? .newTab : .edit) } label: {
+            if let typing {
                 HStack(spacing: Theme.inset) {
-                    if let tab, tab.url != nil {
-                        Image(systemName: symbol(for: tab)).font(Theme.symbol).frame(width: Theme.icon)
-                            .foregroundStyle(tab.isExposed ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(.secondary))
-                            .help(tab.failure != nil ? "This page didn't load" : tab.isExposed ? "Not encrypted" : tab.isLocal ? "On this Mac or your network" : "Encrypted connection")
-                        Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
-                            .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
-                    } else {
-                        Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
-                        Text("Search or address").foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
+                    Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
+                    AddressEditor(model: typing)
                 }
-                .padding(.leading, Theme.inset).frame(maxHeight: .infinity).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(tab?.url == nil ? "Search or enter an address" : "Address: \(tab?.host ?? "")")
-
-            if let tab, tab.url != nil {
-                HStack(spacing: 0) {
-                    // These wait for the pointer, so the address has the room to itself.
-                    if isHovered || window.openPanel == .controls {
-                        if tab.isReadable, tab.reader == nil {
-                            Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
-                        }
-                        Button("Page Controls", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
-                            .help("Zoom, sharing and more")
-                            .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
-                    }
-                    if tab.url?.isWeb == true {
-                        let isBlocking = tab.isBlocking(on: tab.url)
-                        Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }
-                            .help(isBlocking ? "\(tab.blockedCount) blocked on this page" : "Ads and trackers are allowed here")
-                            .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab) }
-                    }
-                }
-                .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
+                .padding(.horizontal, Theme.inset)
+            } else {
+                address(tab)
+                if let tab, tab.url != nil { controls(tab) }
             }
         }
         .frame(height: Theme.control).rowBackground(isChosen: true)
         .overlay(alignment: .bottom) {
-            if let tab, tab.isLoading { LoadingLine(progress: tab.progress).padding(.horizontal, Theme.inset) }
+            if let tab, tab.isLoading, typing == nil { LoadingLine(progress: tab.progress).padding(.horizontal, Theme.inset) }
         }
         .clipShape(.rect(cornerRadius: Theme.controlRadius))
+        .typingRing(isActive: typing != nil, radius: Theme.controlRadius)
         .onHover { isHovered = $0 }
+    }
+
+    private func address(_ tab: Tab?) -> some View {
+        Button { window.showCommandBar(.edit) } label: {
+            HStack(spacing: Theme.inset) {
+                if let tab, tab.url != nil {
+                    Image(systemName: symbol(for: tab)).font(Theme.symbol).frame(width: Theme.icon)
+                        .foregroundStyle(tab.isExposed ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(.secondary))
+                        .help(tab.failure != nil ? "This page didn't load" : tab.isExposed ? "Not encrypted" : tab.isLocal ? "On this Mac or your network" : "Encrypted connection")
+                    Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
+                        .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
+                } else {
+                    Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
+                    Text("Search or address").foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, Theme.inset).frame(maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab?.url == nil ? "Search or enter an address" : "Address: \(tab?.host ?? "")")
+    }
+
+    private func controls(_ tab: Tab) -> some View {
+        HStack(spacing: 0) {
+            // These wait for the pointer, so the address has the room to itself.
+            if isHovered || window.openPanel == .controls {
+                if tab.isReadable, tab.reader == nil {
+                    Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
+                }
+                Button("Page Controls", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
+                    .help("Zoom, sharing and more")
+                    .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
+            }
+            if tab.url?.isWeb == true {
+                let isBlocking = tab.isBlocking(on: tab.url)
+                Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }
+                    .help(isBlocking ? "\(tab.blockedCount) blocked on this page" : "Ads and trackers are allowed here")
+                    .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab) }
+            }
+        }
+        .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
     }
 
     private func shows(_ panel: WindowModel.Panel) -> Binding<Bool> {
@@ -138,6 +153,14 @@ struct AddressField: View {
         if !url.isWeb { return "puzzlepiece.extension" }
         if tab.failure != nil { return "exclamationmark.circle" }
         return tab.isExposed ? "lock.open" : tab.isLocal ? "desktopcomputer" : "lock"
+    }
+}
+
+extension View {
+    /// Marks the field that is being typed into and tells the list where to hang.
+    func typingRing(isActive: Bool, radius: CGFloat) -> some View {
+        overlay { if isActive { RoundedRectangle(cornerRadius: radius).strokeBorder(.tint, lineWidth: 1.5).allowsHitTesting(false) } }
+            .anchorPreference(key: FieldPlace.self, value: .bounds) { isActive ? $0 : nil }
     }
 }
 
@@ -285,7 +308,7 @@ private struct TabList: View {
                         }
                         .foregroundStyle(.secondary).padding(.horizontal, Theme.inset).frame(height: Theme.rowHeight)
                     }
-                    .buttonStyle(RowButtonStyle()).help(Command.newTab.hint("New tab"))
+                    .buttonStyle(RowButtonStyle(isChosen: window.currentTab == nil)).help(Command.newTab.hint("New tab"))
                 }
                 .padding(.bottom, 8)
                 .id(window.spaceID).transition(.opacity)

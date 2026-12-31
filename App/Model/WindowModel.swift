@@ -48,7 +48,10 @@ final class WindowModel: NSObject, Identifiable {
     var isFullScreen = false
 
     enum CommandBarMode { case newTab, edit }
+    /// What is being typed into the address field or the start page's field.
     private(set) var commandBar: CommandBarModel?
+    /// The tab that comes back when a new tab is given up.
+    @ObservationIgnored private var leftTab: UUID?
     var find: FindState?
     var library: LibrarySection?
     var isAssistantVisible = false
@@ -196,6 +199,7 @@ final class WindowModel: NSObject, Identifiable {
 
     func select(_ tab: Tab) {
         let previous = currentTab
+        dropCommandBar()
         if tab.spaceID != spaceID { spaceID = tab.spaceID }
         library = nil
         if previous !== tab {
@@ -214,14 +218,17 @@ final class WindowModel: NSObject, Identifiable {
     /// Opens whatever the person chose for new tabs.
     func newTab() {
         if Browser.shared.settings.newTab == .startPage {
+            if let current = currentTab {
+                current.lastActive = .now
+                leftTab = current.id
+                find = nil
+            }
             withAnimation(Theme.quick) {
                 library = nil
                 selection[spaceID] = nil
             }
-            controller?.showWindow(nil)
-        } else {
-            showCommandBar(.newTab)
         }
+        showCommandBar(.newTab)
     }
 
     func sleepOthers() {
@@ -251,6 +258,7 @@ final class WindowModel: NSObject, Identifiable {
     func select(space id: UUID) {
         guard id != spaceID, Browser.shared.space(id) != nil, !isPrivate else { return }
         currentTab?.lastActive = .now
+        dropCommandBar()
         find = nil
         library = nil
         spaceID = id
@@ -465,15 +473,34 @@ final class WindowModel: NSObject, Identifiable {
     func showCommandBar(_ mode: CommandBarMode) {
         if peek != nil { closePeek() }
         let isEditing = mode == .edit && currentTab != nil
-        withAnimation(Theme.spring) { commandBar = CommandBarModel(window: self, opensNewTab: !isEditing) }
+        let place: CommandBarModel.Place = mode == .newTab && currentTab == nil && library == nil ? .start : .address
+        guard commandBar?.place != place || commandBar?.opensNewTab == isEditing else { return }
+        commandBar?.cancel()
+        withAnimation(Theme.quick) {
+            openPanel = nil
+            // The field has to be on screen to type in it.
+            if place == .address, !isSidebarShown { isSidebarPeeking = true }
+            commandBar = CommandBarModel(window: self, place: place, opensNewTab: !isEditing)
+        }
         controller?.showWindow(nil)
     }
 
-    func hideCommandBar() {
+    /// Stops typing. Giving up a new tab goes back to the tab before it.
+    func hideCommandBar(goesBack: Bool = false) {
+        guard let bar = commandBar else { return }
+        dropCommandBar()
+        if goesBack, bar.place == .start, currentTab == nil, let former = leftTab.flatMap({ self.tab($0) }), former.spaceID == spaceID { select(former) }
+        leftTab = nil
+        focusPage()
+    }
+
+    private func dropCommandBar() {
         guard commandBar != nil else { return }
         commandBar?.cancel()
-        withAnimation(Theme.quick) { commandBar = nil }
-        focusPage()
+        withAnimation(Theme.quick) {
+            commandBar = nil
+            if isSidebarPeeking { isSidebarPeeking = false }
+        }
     }
 
     func toggleSidebar() {
@@ -535,7 +562,7 @@ final class WindowModel: NSObject, Identifiable {
 
     /// Escape closes one thing at a time, from the top down.
     func dismissTopmost() -> Bool {
-        if commandBar != nil { hideCommandBar() }
+        if commandBar != nil { hideCommandBar(goesBack: true) }
         else if peek != nil { closePeek() }
         else if find != nil { hideFind() }
         else if library != nil { withAnimation(Theme.quick) { library = nil } }

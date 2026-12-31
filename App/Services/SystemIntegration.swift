@@ -19,7 +19,7 @@ enum DefaultBrowser {
     }
 }
 
-/// A shortcut that works in every app and brings up Pontil's command bar.
+/// A shortcut that works in every app and starts a new tab in Pontil.
 final class GlobalShortcut {
     static let shared = GlobalShortcut()
 
@@ -59,7 +59,7 @@ final class GlobalShortcut {
                 { _, _, _ in
                     MainActor.assumeIsolated {
                         NSApp.activate()
-                        (Browser.shared.regularWindow ?? Browser.shared.openWindow()).showCommandBar(.newTab)
+                        (Browser.shared.regularWindow ?? Browser.shared.openWindow()).newTab()
                     }
                     return noErr
                 }, 1, &event, nil, nil)
