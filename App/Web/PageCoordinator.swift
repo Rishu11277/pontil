@@ -175,9 +175,61 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         return new.webView
     }
 
-    func webViewDidClose(_ webView: WKWebView) {
+    // MARK: Closing
+
+    // WebKit can ask a page whether it may close, but it gives up after a twentieth of a second, and again that long after
+    // the person answers. Then it reports the page as closed, whatever was said. On a busy Mac that would throw away
+    // unsaved work, so Pontil keeps track of the answer itself and ignores WebKit's report while a question is open.
+    private enum Closing { case no, waiting, asking, staying }
+    private var closing = Closing.no
+    private var closeAttempt = 0
+
+    func closesQuietly(_ webView: WKWebView) -> Bool {
+        guard closing == .no || closing == .staying else { return false }
+        let selector = Selector(("_tryClose"))
+        guard webView.responds(to: selector), let method = webView.method(for: selector) else { return true }
+        typealias TryClose = @convention(c) (AnyObject, Selector) -> Bool
+        if unsafeBitCast(method, to: TryClose.self)(webView, selector) { return true }
+
+        closing = .waiting
+        closeAttempt += 1
+        let attempt = closeAttempt
+        // The page handles messages in order. Once it answers this one without having objected, it agrees.
+        Task { [weak self, weak webView] in
+            _ = try? await webView?.callAsyncJavaScript("return true", in: nil, contentWorld: WebSetup.world)
+            self?.closeUnlessAsking(attempt)
+        }
+        // A page that is stuck does not get to keep its tab.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.closeUnlessAsking(attempt)
+        }
+        return false
+    }
+
+    private func closeUnlessAsking(_ attempt: Int) {
+        if closing == .waiting, closeAttempt == attempt { closeTab() }
+    }
+
+    private func closeTab() {
         guard let window = tab.window else { return }
         window.peek === tab ? window.closePeek() : window.close(tab, isAgreed: true)
+    }
+
+    private func answered(leaves: Bool) {
+        if leaves { return closeTab() }
+        closing = .staying
+        let attempt = closeAttempt
+        Task { [weak self] in
+            // WebKit's late report can only arrive when the main thread is free, so this waits for that twice.
+            for _ in 0..<2 { try? await Task.sleep(for: .milliseconds(500)) }
+            if let self, closing == .staying, closeAttempt == attempt { closing = .no }
+        }
+    }
+
+    /// The page closed itself, unless this is WebKit's report on a question that Pontil is handling.
+    func webViewDidClose(_ webView: WKWebView) {
+        if closing == .no { closeTab() }
     }
 
     // MARK: Dialogs
@@ -258,15 +310,21 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
     func confirmLeaving(_ webView: WKWebView, message: String, frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         if let window = tab.window, window.tab(tab.id) != nil { window.select(tab) }
-        Task {
+        let isClosing = closing == .waiting, host = tab.host
+        if isClosing { closing = .asking }
+        Task { [tab] in
             // Gives a tab that was in the background time to appear, so the question sits on its page.
             await Task.yield()
             let alert = NSAlert()
             alert.messageText = "Leave this page?"
-            alert.informativeText = "Changes you made on \(tab.host) may not be saved."
+            alert.informativeText = "Changes you made on \(host) may not be saved."
             alert.addButton(withTitle: "Leave")
             alert.addButton(withTitle: "Stay")
-            completionHandler(await present(alert) == .alertFirstButtonReturn)
+            let leaves = await present(alert) == .alertFirstButtonReturn
+            completionHandler(leaves)
+            if isClosing { answered(leaves: leaves) }
+            // Keeps the tab in memory until its question has been answered.
+            _ = tab
         }
     }
 

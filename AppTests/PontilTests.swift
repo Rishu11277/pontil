@@ -719,11 +719,11 @@ import WebKit
         let window = try await newWindow()
         defer { close(window) }
         let host = try #require(window.controller?.window)
-        for work in ["", "setTimeout(() => { for (;;); }, 0);"] {
+        for work in ["", "setTimeout(() => { for (;;); }, 100);"] {
             let tab = window.open(page("basic.html"), in: .newTab)
             try await loaded(tab, "Basic")
             _ = try await script(tab, "addEventListener('beforeunload', () => {}); addEventListener('unload', () => {}); \(work)")
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(400))
             window.close(tab)
             try await until("the tab closes") { !window.tabs.contains { $0 === tab } }
             #expect(host.attachedSheet == nil)

@@ -553,12 +553,10 @@ final class Tab: NSObject, Identifiable {
     // These use WebKit methods that Safari relies on but Apple does not document. Each one is checked before use,
     // so a future macOS without them loses the feature and nothing else.
 
-    /// Whether the page can close right away. A page with unsaved work asks first, then WebKit calls `webViewDidClose`.
+    /// Whether the page can close right away. If not, its coordinator asks it and closes the tab once that is settled.
     func closesQuietly() -> Bool {
-        let selector = Selector(("_tryClose"))
-        guard let webView, failure == nil, webView.responds(to: selector), let method = webView.method(for: selector) else { return true }
-        typealias TryClose = @convention(c) (AnyObject, Selector) -> Bool
-        return unsafeBitCast(method, to: TryClose.self)(webView, selector)
+        guard let webView, failure == nil else { return true }
+        return coordinator.closesQuietly(webView)
     }
 
     private func applyMute() {
