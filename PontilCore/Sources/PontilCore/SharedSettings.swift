@@ -77,7 +77,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var shortcuts: [String: String] = [:]
 
     public enum Startup: String, Codable, Sendable, CaseIterable { case restore, fresh }
-    public enum NewTab: String, Codable, Sendable, CaseIterable { case commandBar, startPage }
+    public enum NewTab: String, Codable, Sendable, CaseIterable { case startPage, currentPage }
     public enum Theme: String, Codable, Sendable, CaseIterable { case system, light, dark }
     public enum Layout: String, Codable, Sendable, CaseIterable { case sidebar, top }
     public enum PageFrame: String, Codable, Sendable, CaseIterable { case floating, edgeToEdge }
@@ -114,7 +114,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
         let read: @Sendable (KeyedDecodingContainer<Key>, inout SharedSettings) -> Void
         let write: @Sendable (SharedSettings, inout KeyedEncodingContainer<Key>) throws -> Void
 
-        init<T: Codable>(_ name: String, _ path: WritableKeyPath<SharedSettings, T> & Sendable) {
+        init<T: Codable & SendableMetatype>(_ name: String, _ path: WritableKeyPath<SharedSettings, T> & Sendable) {
             let key = Key(stringValue: name)
             read = { container, settings in
                 if let value = try? container.decode(T.self, forKey: key) { settings[keyPath: path] = value }
