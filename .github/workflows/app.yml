@@ -39,6 +39,7 @@ jobs:
         if: failure()
         run: |
           grep -aE "◇|✔|✘" /tmp/test.log | tail -4
+          grep -a -A60 "STEP loaded" /tmp/test.log | cut -c1-260 | head -75
           if [ -f /tmp/trace.txt ]; then echo "TRACE"; cut -c1-230 /tmp/trace.txt | head -120; fi
           if [ -f /tmp/sample.txt ]; then grep -A 70 "com.apple.main-thread" /tmp/sample.txt | cut -c1-170 | head -90; fi
       - name: Screenshots
