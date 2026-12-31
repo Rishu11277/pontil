@@ -23,6 +23,13 @@ jobs:
             -derivedDataPath build -skipPackagePluginValidation 2>&1 | tee /tmp/build.log | grep -E "error:|warning:|BUILD|TEST BUILD" | sort -u | head -150
       - name: Serve the test site
         run: nohup python3 -m http.server 8080 --directory AppTests/Site > /tmp/site.log 2>&1 &
+      - name: Start a local sync server
+        working-directory: server
+        run: |
+          npm ci --no-fund --no-audit > /dev/null
+          npx wrangler d1 migrations apply DB --local > /dev/null
+          nohup npx wrangler dev --port 8787 > /tmp/server.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:8787/v1/status && break; sleep 1; done
       - name: Test
         timeout-minutes: 9
         run: |
@@ -31,7 +38,7 @@ jobs:
           (sleep $([ -s .github/focus ] && echo 45 || echo 330); pgrep -x Pontil > /dev/null && sample Pontil 2 -file /tmp/sample.txt > /dev/null 2>&1) &
           # Names in .github/focus limit a run to a few tests while chasing one bug.
           ONLY=$(for t in $(cat .github/focus 2>/dev/null); do printf -- '-only-testing:PontilTests/BrowserTests/%s() ' "$t"; done)
-          TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE \
+          TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=$PONTIL_SITE TEST_RUNNER_PONTIL_TEST_SERVER=http://localhost:8787 \
           xcodebuild test-without-building -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 $ONLY 2>&1 | tee /tmp/test.log | grep -aE "✘|✔ Test run|PERF|recorded an issue|Timed out|\*\* TEST|crash|Fatal" 
@@ -48,15 +55,29 @@ jobs:
           pkill -9 -x Pontil || true
           APP=build/Build/Products/Debug/Pontil.app
           mkdir -p shots
+          brew install displayplacer > /dev/null 2>&1 || true
+          displayplacer list | grep -E "Persistent screen id|res:(1920|2560|1680|1440)" | head -30
+          ID=$(displayplacer list | awk '/Persistent screen id/{print $4; exit}')
+          for mode in "1728x1117" "1680x1050" "1600x1000" "1440x900" "1920x1080"; do displayplacer "id:$ID res:$mode scaling:on" 2>/dev/null && break; displayplacer "id:$ID res:$mode" 2>/dev/null && break; done
           osascript -e 'tell application "Finder" to close every window' || true
-          for scene in plain command top split reader library controls edge edgetop start private assistant hidden settings account shortcuts failure welcome; do
-            rm -rf /tmp/pontil-$scene; mkdir -p /tmp/pontil-$scene
-            open -n $APP --env PONTIL_DEMO=/tmp/pontil-$scene --env PONTIL_SCENE=$scene --env PONTIL_SITE=$PONTIL_SITE
-            sleep 9
-            screencapture -x -t jpg shots/$scene.jpg
-            pgrep -x Pontil > /dev/null && echo "$scene ran" || echo "::error::$scene crashed"
+          shoot() { # name, scene, site, seconds
+            rm -rf /tmp/pontil-$1; mkdir -p /tmp/pontil-$1
+            open -n $APP --env PONTIL_DEMO=/tmp/pontil-$1 --env PONTIL_SCENE=$2 --env PONTIL_SITE=$3
+            sleep $4
+            screencapture -x -t jpg shots/$1.jpg
+            pgrep -x Pontil > /dev/null && echo "$1 ran" || echo "::error::$1 crashed"
+            [ "$1" = plain ] && ps -o rss=,%cpu= -p $(pgrep -x Pontil | head -1) | awk '{print "PERF idle " $1/1024 " MB, " $2 "% CPU"}'
             pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
+          }
+          for scene in plain article command top split reader library controls dark blue edge edgetop start private assistant hidden peek space settings general privacy extensions account shortcuts failure welcome; do
+            shoot $scene $scene $PONTIL_SITE 8
           done
+          shoot web-wikipedia web https://en.wikipedia.org/wiki/Glassblowing 12
+          shoot web-brave web "https://search.brave.com/search?q=glassblowing" 14
+          shoot web-youtube web https://www.youtube.com/ 15
+          shoot web-github web https://github.com/WebKit/WebKit 13
+          shoot web-google web https://accounts.google.com/ 13
+          shoot web-apple web https://www.apple.com/macos/ 13
           ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Pontil* 2>/dev/null | head -2); do head -c 6000 "$f"; done
       - name: Publish screenshots

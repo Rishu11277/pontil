@@ -6,6 +6,10 @@ enum DemoScene {
     static func runIfRequested() {
         #if DEBUG
             guard let scene = Demo.scene, let window = Browser.shared.windows.first else { return }
+            if scene == "web" {
+                window.open(URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"]!)!, in: .newTab)
+                return
+            }
             let site = URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"] ?? "http://localhost:8080")!
             let browser = Browser.shared
             for (path, title) in [("mail.html", "Mail"), ("calendar.html", "Calendar"), ("music.html", "Music"), ("notes.html", "Notes")] {
@@ -24,7 +28,19 @@ enum DemoScene {
                 case "top": browser.settings.layout = .top
                 case "split": window.splitWithNeighbor()
                 case "reader": window.currentTab?.toggleReader()
+                case "article": window.selectTab(at: 4)
                 case "library": window.toggleLibrary(.history)
+                case "general": SettingsWindow.show(.general)
+                case "privacy": SettingsWindow.show(.privacy)
+                case "extensions": SettingsWindow.show(.extensions)
+                case "space": window.editingSpace = .init(space: nil)
+                case "peek": window.open(site.appending(path: "article.html"), in: .peek)
+                case "dark":
+                    browser.settings.theme = .dark
+                    window.selectTab(at: 4)
+                case "blue":
+                    window.select(space: browser.spaces[1].id)
+                    window.open(site.appending(path: "article.html"), in: .newTab)
                 case "controls": browser.settings.theme = .dark
                 case "edge": browser.settings.pageFrame = .edgeToEdge
                 case "edgetop":

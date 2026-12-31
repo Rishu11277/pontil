@@ -510,10 +510,72 @@ import WebKit
         try press(window, "\t", .control, code: 48)
         #expect(window.currentTab !== tab)
         try press(window, "f", .command, code: 3)
-        #expect(window.find != nil)
+        // The page gets this key first and hands it back, so it takes a moment.
+        try await until("⌘F opens the find bar") { window.find != nil }
         #expect(window.dismissTopmost())
         try press(window, "w", .command, code: 13)
         #expect(window.tabs.count == 1)
+    }
+
+    /// The whole account path as a person uses it: create, sync, sign in on a second Mac, delete.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PONTIL_TEST_SERVER"] != nil))
+    func accountsSyncEverything() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let server = URL(string: ProcessInfo.processInfo.environment["PONTIL_TEST_SERVER"]!)!
+        let username = "app" + UUID().uuidString.prefix(10).lowercased(), password = "correct horse battery"
+        let key = try await browser.sync.create(username: username, password: password, server: server, invite: nil)
+        #expect(key.count == 39)
+        #expect(await browser.passwords.save(PendingLogin(site: LoginSite(host: "bank.example"), username: "asha", password: "s3cret")))
+        browser.settings.readerSize = 23
+        let bookmark = Bookmark(url: page("mail.html"), title: "Synced")
+        browser.add([bookmark])
+        try await until("everything is sent") {
+            await browser.sync.syncNow()
+            return browser.sync.phase == .idle && (try? await browser.database.hasPendingChanges()) == false
+        }
+
+        let account = try await Account.signIn(server: server, username: username, password: password)
+        let other = try Database(url: nil)
+        await other.unlock(with: Data(repeating: 3, count: 32))
+        let engine = try SyncEngine(database: other, account: account)
+        _ = try await engine.sync()
+        #expect(try await other.load(.login, as: Login.self).first?.password == "s3cret")
+        #expect(try await other.load(.settings, as: SharedSettings.self).first?.readerSize == 23)
+        let theirs = try await other.load(.bookmark, as: Bookmark.self)
+        #expect(theirs.contains(bookmark))
+
+        // A change on the other Mac shows up here without a restart.
+        let space = Space(name: "From the other Mac", symbol: "bolt", tint: .rose, order: 9)
+        try await other.save(space, kind: .space, id: space.id.uuidString)
+        try await other.remove(kind: .bookmark, id: bookmark.id.uuidString)
+        _ = try await engine.sync()
+        await browser.sync.syncNow()
+        #expect(browser.space(space.id)?.name == "From the other Mac")
+        #expect(!browser.isBookmarked(bookmark.url))
+
+        browser.remove(space)
+        for login in browser.passwords.logins { await browser.passwords.remove(login) }
+        await #expect(throws: SyncError.wrongCredentials) { try await browser.sync.deleteAccount(password: "wrong password") }
+        try await browser.sync.deleteAccount(password: password)
+        #expect(browser.sync.account == nil)
+    }
+
+    @Test func behavesLikeAFullBrowser() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("article.html"), in: .newTab)
+        try await loaded(tab, "How glass learned to hold light")
+        #expect(try await script(tab, "return document.fullscreenEnabled || document.webkitFullscreenEnabled") as? Bool == true)
+        #expect(try await script(tab, "return document.createElement('video').webkitSupportsPresentationMode('picture-in-picture')") as? Bool == true)
+        let agent = try #require(try await script(tab, "return navigator.userAgent") as? String)
+        #expect(agent.contains("Version/") && agent.hasSuffix("Safari/605.1.15"), "\(agent)")
+        #expect(try await script(tab, "return Boolean(window.WebGL2RenderingContext && navigator.gpu)") as? Bool == true)
+        let pdf = try await tab.webView!.pdf(configuration: WKPDFConfiguration())
+        #expect(pdf.starts(with: Data("%PDF".utf8)))
+        window.copyLink()
+        #expect(NSPasteboard.general.string(forType: .string) == page("article.html").absoluteString)
+        #expect(window.toast != nil)
     }
 
     @Test func layoutsFitSmallWindows() async throws {
