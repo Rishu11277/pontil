@@ -242,7 +242,7 @@ public struct FilterListConverter: Sendable {
         guard expression.utf8.allSatisfy({ $0 > 32 && $0 < 127 }), !expression.isEmpty else { return nil }
         let unsupported = ["|", "{", "\\d", "\\w", "\\s", "\\b", "\\D", "\\W", "\\S", "(?", "*?", "+?", "??"]
         guard !unsupported.contains(where: expression.contains) else { return nil }
-        return expression.replacing("\\/", with: "/")
+        return String(expression).replacing("\\/", with: "/")
     }
 
     // MARK: Pieces
