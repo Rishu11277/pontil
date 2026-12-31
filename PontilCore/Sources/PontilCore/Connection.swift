@@ -20,8 +20,8 @@ public struct Connection: Identifiable, Sendable {
             id: "updates", name: "Updates", reason: "Asks GitHub once a day for the newest version number. You can turn this off in General.",
             servers: ["api.github.com", "github.com"]),
         .init(
-            id: "extensions", name: "Chrome Web Store", reason: "Downloads extensions you add from there, and asks once a day for newer versions of them.",
-            servers: ["clients2.google.com", "clients2.googleusercontent.com"]),
+            id: "extensions", name: "Extension stores", reason: "Downloads extensions you add from Chrome's and Firefox's stores, and asks once a day for newer versions of them.",
+            servers: ["addons.mozilla.org", "clients2.google.com", "clients2.googleusercontent.com"]),
         .init(
             id: "sync", name: "Sync", reason: "Only with an account. Everything is encrypted on your Mac first, so the server can't read it.",
             servers: ["pontil-sync.anoni69035-2ea.workers.dev"]),

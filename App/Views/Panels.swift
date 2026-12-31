@@ -201,14 +201,14 @@ struct PickerBar: View {
 }
 
 /// Offers to fill, create or save a password. Nothing happens without a click.
-/// Shown on a page of the Chrome Web Store when its own button can't be used.
+/// Shown on a page of an extension store when its own button can't be used.
 struct StoreOffer: View {
     let window: WindowModel
-    let id: String
+    let item: StoreItem
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        let isAdded = browser.extensions.installed.contains { $0.id == id }, isArriving = browser.extensions.arriving.contains(id)
+        let isAdded = browser.extensions.installed(from: item) != nil, isArriving = browser.extensions.arriving.contains(item)
         HStack(spacing: Theme.inset) {
             ColorTile(symbol: "puzzlepiece.extension.fill", color: Palette.purple)
             Text(isAdded ? "Added to Pontil" : "Use this in Pontil").font(Theme.heading)
@@ -218,7 +218,7 @@ struct StoreOffer: View {
             } else if isAdded {
                 Button("Manage") { SettingsWindow.show(.extensions) }.buttonStyle(.standard)
             } else {
-                Button("Add to Pontil") { window.addFromStore(id) }.buttonStyle(.main)
+                Button("Add to Pontil") { window.addFromStore(item) }.buttonStyle(.main)
             }
         }
         .padding(16).frame(width: 320).floating()

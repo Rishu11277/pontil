@@ -68,6 +68,16 @@
       };
       return area({ open, setOptions: (options, ...rest) => ((path = options?.path ?? path), answer(rest, undefined)), getPanelBehavior: (...args) => answer(args, {}) });
     },
+    sidebarAction: () => {
+      const open = (...args) => {
+        const page = globalThis.chrome.runtime.getManifest().sidebar_action?.default_panel;
+        if (page) globalThis.chrome.tabs?.create({ url: globalThis.chrome.runtime.getURL(page) });
+        return answer(args, undefined);
+      };
+      return area({ open, toggle: open, isOpen: (...args) => answer(args, false), getPanel: (...args) => answer(args, "") });
+    },
+    contextualIdentities: () => area({ query: none }),
+    theme: () => area({ getCurrent: (...args) => answer(args, {}) }),
     userScripts: () => area({ getScripts: none }),
     system: () => area({ cpu: area(), memory: area(), display: area({ getInfo: none }), storage: area({ getInfo: none }) }),
     privacy: () => area({ network: area(), services: area(), websites: area() }),

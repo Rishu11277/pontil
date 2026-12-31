@@ -23,7 +23,7 @@ func short(_ error: any Error) -> String { String(error.localizedDescription.rep
     let controller = WKWebExtensionController(configuration: .nonPersistent())
     let context = WKWebExtensionContext(for: item)
     context.uniqueIdentifier = id
-    if let base = URL(string: "chrome-extension://\(id)/") { context.baseURL = base }
+    if ExtensionPackage.isID(id), let base = URL(string: "chrome-extension://\(id)/") { context.baseURL = base }
     for permission in item.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
     for pattern in item.allRequestedMatchPatterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
     do { try controller.load(context) } catch { return ["cannot load: " + short(error)] }
@@ -55,14 +55,11 @@ func short(_ error: any Error) -> String { String(error.localizedDescription.rep
     WKWebExtension.MatchPattern.registerCustomURLScheme("chrome-extension")
     var plain = 0, patched = 0, count = 0
     for line in lines {
-        let id = String(line.prefix(32)), name = String(line.dropFirst(33))
-        let url = URL(string: "https://clients2.google.com/service/update2/crx?response=redirect&os=mac&arch=arm64&os_arch=arm64&prod=chromecrx&prodversion=9999.0.9999.0&lang=en-US&acceptformat=crx3&x=id%3D\(id)%26installsource%3Dondemand%26uc")!
-        guard let (data, response) = try? await URLSession.shared.data(from: url), data.count > 100 else {
-            say("\(name) | could not download")
-            continue
-        }
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init), name = parts.last ?? "", key = parts[0]
+        let item = key.hasPrefix("firefox:") ? StoreItem.firefox(String(key.dropFirst(8))) : .chrome(key)
+        let id = item.name
         do {
-            let zip = try ExtensionPackage.verifiedArchive(from: data, id: id)
+            let zip = try await item.download().archive
             let first = work.appending(path: id + "-plain"), second = work.appending(path: id), file = work.appending(path: id + ".zip")
             for folder in [first, second] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try zip.write(to: file)
@@ -73,7 +70,7 @@ func short(_ error: any Error) -> String { String(error.localizedDescription.rep
             count += 1
             if before.isEmpty { plain += 1 }
             if after.isEmpty { patched += 1 }
-            say("\(name) \(manifest?.version ?? "") | \(data.count / 1024) KB from \((response.url?.host()) ?? "") | missing: \(manifest?.missing.joined(separator: ",") ?? "?")")
+            say("\(name) \(manifest?.version ?? "") | \(zip.count / 1024) KB | missing: \(manifest?.missing.joined(separator: ",") ?? "?")")
             say("    plain:   \(before.isEmpty ? "starts" : before.joined(separator: " // "))")
             say("    patched: \(after.isEmpty ? "starts" : after.joined(separator: " // "))")
         } catch {

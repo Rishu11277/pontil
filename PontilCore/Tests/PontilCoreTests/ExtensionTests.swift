@@ -41,22 +41,33 @@ struct ExtensionTests {
         for length in stride(from: 0, to: data.count, by: 7) { #expect(throws: (any Error).self) { try ExtensionPackage.verifiedArchive(from: data.prefix(length), id: id) } }
     }
 
-    @Test func getsRealExtensionsFromTheStore() async throws {
+    @Test func getsRealExtensionsFromChrome() async throws {
         // Signed with RSA keys, as nearly all extensions are.
         let id = "ddkjiahejlhfcafbddmgiahcphecmpfh"
-        let archive = try await ChromeStore.archive(of: id)
+        let archive = try await StoreItem.chrome(id).download().archive
         #expect(archive.starts(with: [0x50, 0x4B]) && archive.count > 100_000)
         #expect(await ChromeStore.updates(for: [(id, "1.0")])[id] != nil)
         #expect(await ChromeStore.updates(for: [(id, "99999.0")]).isEmpty)
     }
 
+    @Test func getsRealExtensionsFromFirefox() async throws {
+        let (archive, maker) = try await StoreItem.firefox("darkreader").download()
+        #expect(archive.starts(with: [0x50, 0x4B]) && maker == "addon@darkreader.org")
+        #expect(await FirefoxStore.updates(for: [("addon@darkreader.org", "1.0"), ("uBlock0@raymondhill.net", "99999.0")]).keys.sorted() == ["addon@darkreader.org"])
+        await #expect(throws: (any Error).self) { try await StoreItem.firefox("this-name-does-not-exist-anywhere").download() }
+    }
+
     @Test func recognizesStorePages() {
         let id = "ddkjiahejlhfcafbddmgiahcphecmpfh"
-        #expect(ChromeStore.id(in: URL(string: "https://chromewebstore.google.com/detail/ublock-origin-lite/\(id)?hl=en")) == id)
-        #expect(ChromeStore.id(in: URL(string: "https://chromewebstore.google.com/detail/\(id)/reviews")) == id)
-        #expect(ChromeStore.id(in: URL(string: "https://chromewebstore.google.com/category/extensions")) == nil)
-        #expect(ChromeStore.id(in: URL(string: "https://chromewebstore.google.com.evil.example/detail/x/\(id)")) == nil)
-        #expect(ChromeStore.id(in: URL(string: "http://chromewebstore.google.com/detail/x/\(id)")) == nil)
+        func item(_ text: String) -> StoreItem? { StoreItem(page: URL(string: text)) }
+        #expect(item("https://chromewebstore.google.com/detail/ublock-origin-lite/\(id)?hl=en") == .chrome(id))
+        #expect(item("https://chromewebstore.google.com/detail/\(id)/reviews") == .chrome(id))
+        #expect(item("https://chromewebstore.google.com/category/extensions") == nil)
+        #expect(item("https://chromewebstore.google.com.evil.example/detail/x/\(id)") == nil)
+        #expect(item("http://chromewebstore.google.com/detail/x/\(id)") == nil)
+        #expect(item("https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/") == .firefox("ublock-origin"))
+        #expect(item("https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/reviews/?a=b") == .firefox("ublock-origin"))
+        #expect(item("https://addons.mozilla.org/en-US/firefox/extensions/") == nil)
     }
 
     @Test func saysWhatWillNotWork() throws {

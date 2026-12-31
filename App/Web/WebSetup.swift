@@ -85,14 +85,15 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
             }
         case "store" where frame.isMainFrame:
             // The address decides which extension this is, never the page.
-            guard let id = ChromeStore.id(in: tab.url), id == body["id"] as? String, !tab.isPrivate else { return }
+            guard let item = StoreItem(page: tab.url), item.name == body["id"] as? String, !tab.isPrivate else { return }
+            let isAdded = Browser.shared.extensions.installed(from: item) != nil
             switch body["event"] as? String {
             case "button":
                 tab.storeOffer = nil
-                tab.showStore(Browser.shared.extensions.installed.contains { $0.id == id } ? "added" : "add", for: id)
-            case "no-button": tab.storeOffer = id
-            case "click" where Browser.shared.extensions.installed.contains { $0.id == id }: SettingsWindow.show(.extensions)
-            case "click": tab.window?.addFromStore(id)
+                tab.showStore(isAdded ? "added" : "add", for: item)
+            case "no-button": tab.storeOffer = item
+            case "click" where isAdded: SettingsWindow.show(.extensions)
+            case "click": tab.window?.addFromStore(item)
             default: break
             }
         case "pick" where frame.isMainFrame:

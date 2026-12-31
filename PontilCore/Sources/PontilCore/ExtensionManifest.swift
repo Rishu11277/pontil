@@ -13,18 +13,18 @@ public struct ExtensionManifest: Sendable, Equatable {
     private static let supported: Set<String> = [
         "activeTab", "alarms", "clipboardRead", "clipboardWrite", "contextMenus", "cookies", "declarativeNetRequest", "declarativeNetRequestFeedback",
         "declarativeNetRequestWithHostAccess", "favicon", "geolocation", "menus", "nativeMessaging", "scripting", "storage", "tabs",
-        "unlimitedStorage", "webNavigation", "webRequest", "background", "theme",
+        "unlimitedStorage", "webNavigation", "webRequest", "background",
     ]
 
     /// What to call the missing parts in a sentence that starts with “It can't use”.
     private static let names: [String: String] = [
-        "bookmarks": "your bookmarks", "browsingData": "clearing browsing data", "contentSettings": "site settings", "debugger": "the page debugger",
+        "bookmarks": "your bookmarks", "browserSettings": "browser settings", "browsingData": "clearing browsing data", "contentSettings": "site settings", "contextualIdentities": "container tabs", "debugger": "the page debugger",
         "declarativeContent": "page rules for its button", "desktopCapture": "screen recording", "devtools": "developer tools panels",
         "downloads": "downloads", "enterprise": "company settings", "fontSettings": "font settings", "history": "your history", "identity": "sign-in with Google",
         "idle": "knowing when you're away", "management": "other extensions", "newtab": "the new tab page", "notifications": "notifications", "offscreen": "hidden helper pages",
         "omnibox": "address bar shortcuts", "pageCapture": "saving whole pages", "power": "keeping the screen on", "privacy": "browser privacy settings",
-        "proxy": "proxy settings", "search": "your search engine", "sessions": "closed tabs", "sidePanel": "the side panel", "system": "computer details",
-        "tabCapture": "tab recording", "tabGroups": "tab groups", "topSites": "your most visited sites", "tts": "reading aloud", "ttsEngine": "reading aloud",
+        "proxy": "proxy settings", "search": "your search engine", "sessions": "closed tabs", "sidePanel": "the side panel", "sidebarAction": "the sidebar", "system": "computer details",
+        "tabCapture": "tab recording", "tabGroups": "tab groups", "tabHide": "hidden tabs", "theme": "the browser's look", "topSites": "your most visited sites", "tts": "reading aloud", "ttsEngine": "reading aloud",
         "userScripts": "user scripts", "webRequestBlocking": "stopping requests as they happen", "webAuthenticationProxy": "passkey forwarding",
     ]
 
@@ -37,7 +37,7 @@ public struct ExtensionManifest: Sendable, Equatable {
     public init(_ manifest: [String: Any]) {
         name = manifest["name"] as? String ?? ""
         version = manifest["version"] as? String ?? ""
-        if manifest["theme"] != nil { refusal = "This is a Chrome theme. Pontil has its own looks in Settings › Appearance." }
+        if manifest["theme"] != nil { refusal = "This is a theme, not an extension. Pontil has its own looks in Settings › Appearance." }
         if manifest["app"] != nil { refusal = "This is an old Chrome app, not an extension. Only ChromeOS can still run it." }
         var found: Set<String> = []
         for permission in manifest["permissions"] as? [Any] ?? [] {
@@ -49,6 +49,7 @@ public struct ExtensionManifest: Sendable, Equatable {
         }
         if manifest["devtools_page"] != nil { found.insert("devtools") }
         if manifest["side_panel"] != nil { found.insert("sidePanel") }
+        if manifest["sidebar_action"] != nil { found.insert("sidebarAction") }
         if manifest["omnibox"] != nil { found.insert("omnibox") }
         if (manifest["chrome_url_overrides"] as? [String: Any])?["newtab"] != nil { found.insert("newtab") }
         missing = found.sorted()

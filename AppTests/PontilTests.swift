@@ -563,6 +563,34 @@ import WebKit
         try await until("its worker answers") { (try? await script(tab, "return document.documentElement.dataset.answer")) as? String == "hello there -1" }
     }
 
+    @Test func addsExtensionsFromBothStores() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        for store in [StoreItem.chrome("ddkjiahejlhfcafbddmgiahcphecmpfh"), .firefox("darkreader")] {
+            try await browser.extensions.installFromStore(store) { _ in true }
+            let item = try #require(browser.extensions.installed(from: store))
+            #expect(!item.name.isEmpty && item.isEnabled && item.context.isLoaded)
+            #expect(item.context.errors.isEmpty, "\(item.name): \(item.context.errors)")
+            print("PERF added \(item.name) \(item.version)")
+            browser.extensions.remove(item)
+        }
+    }
+
+    @Test func storePagesOfferPontil() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        for (address, words) in [
+            ("https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh", "Switch to Chrome"),
+            ("https://addons.mozilla.org/en-US/firefox/addon/darkreader/", "Scan the QR code"),
+        ] {
+            let tab = window.open(URL(string: address)!, in: .newTab)
+            try await until("\(address) has a button for Pontil", seconds: 40) {
+                (try? await script(tab, "return [...document.querySelectorAll('a, button')].some((node) => node.innerText?.trim() === 'Add to Pontil' && node.offsetHeight > 0)")) as? Bool == true
+            }
+            #expect((try? await script(tab, "return document.body.innerText.includes(\(String(reflecting: words)))")) as? Bool == false)
+        }
+    }
+
     @Test func findsSafariExtensions() async throws {
         // Whatever is on this Mac, each one found has a name and a real place.
         for item in await SafariExtension.find() {

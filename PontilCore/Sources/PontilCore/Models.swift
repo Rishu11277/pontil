@@ -134,18 +134,31 @@ public struct ExtensionInfo: Codable, Identifiable, Sendable, Hashable {
     public var checksum: String
     /// Its name in the Chrome Web Store. Every Mac gets it from there, so its package does not have to sync.
     public var chromeID: String?
+    /// The name its maker gave it and its name in Firefox Add-ons.
+    public var firefoxID: String?
+    public var firefoxName: String?
     /// The Safari extension it stands for. It lives inside an app from the App Store.
     public var safariID: String?
 
-    public init(id: String, name: String, isEnabled: Bool, partCount: Int = 0, checksum: String = "", chromeID: String? = nil, safariID: String? = nil) {
+    public init(
+        id: String, name: String, isEnabled: Bool, partCount: Int = 0, checksum: String = "", chromeID: String? = nil, firefoxID: String? = nil, firefoxName: String? = nil,
+        safariID: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.isEnabled = isEnabled
         self.partCount = partCount
         self.checksum = checksum
         self.chromeID = chromeID
+        self.firefoxID = firefoxID
+        self.firefoxName = firefoxName
         self.safariID = safariID
     }
+}
+
+extension ExtensionInfo {
+    /// Where it came from, if that was a store.
+    public var store: StoreItem? { chromeID.map(StoreItem.chrome) ?? firefoxName.map(StoreItem.firefox) }
 }
 
 public struct ExtensionPart: Codable, Sendable, Hashable {

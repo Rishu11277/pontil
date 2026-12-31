@@ -19,34 +19,52 @@
   document.addEventListener("mouseover", (event) => { try { report(linkFor(event)); } catch { report(""); } }, { passive: true, capture: true });
   document.addEventListener("mouseleave", () => report(""), { passive: true });
 
-  // On the Chrome Web Store, the store's own button adds the extension to Pontil.
-  if (isTop && location.hostname === "chromewebstore.google.com") {
+  // In the extension stores, the store's own button adds the extension to Pontil.
+  const hide = (node) => node?.style.setProperty("display", "none", "important");
+  const store = isTop && {
+    "chromewebstore.google.com": {
+      name: () => location.pathname.match(/\/detail\/(?:[^/]+\/)?([a-p]{32})(?:\/|$)/)?.[1] ?? "",
+      find: () => {
+        const named = [...document.querySelectorAll("button, [role=button]")].filter((node) => /\bChrome\b/.test(node.textContent) && node.textContent.trim().length < 48);
+        return named.find((node) => /^\W*add to chrome/i.test(node.textContent.trim())) ?? named.find((node) => node.disabled);
+      },
+      tidy: () => {
+        // The strip above everything else that suggests installing Chrome.
+        const heading = document.querySelector("h1");
+        let strip = [...document.querySelectorAll("a, button")].find((node) => /\bChrome\b/.test(node.textContent) && node.offsetHeight > 0 && !node.dataset.pontil
+          && !/add to/i.test(node.textContent) && !node.closest("footer") && (!heading || heading.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING));
+        while (strip?.parentElement && strip.parentElement !== document.body && strip.parentElement.offsetHeight < 110) strip = strip.parentElement;
+        if (strip && strip.offsetHeight < 110) hide(strip);
+      },
+    },
+    "addons.mozilla.org": {
+      name: () => { const name = location.pathname.match(/\/addon\/([^/]+)/)?.[1] ?? ""; try { return decodeURIComponent(name); } catch { return name; } },
+      find: () => document.querySelector(".GetFirefoxButton-button, .AMInstallButton-button"),
+      tidy: () => { for (const node of document.querySelectorAll(".QRCard, .InstallButtonWrapper-download, .GetFirefoxButton-callout")) hide(node); },
+    },
+  }[location.hostname];
+  if (store) {
     const words = { add: "Add to Pontil", adding: "Adding…", added: "In Pontil" };
     let known = "", state = "add", since = 0, told = "";
-    const current = () => location.pathname.match(/\/detail\/(?:[^/]+\/)?([a-p]{32})(?:\/|$)/)?.[1] ?? "";
     const label = (button) => {
       const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data.trim()) return node;
       return null;
     };
-    // Banners that suggest installing Chrome have buttons too. The one that adds the extension says so, or is switched off here.
-    const find = () => {
-      const all = [...document.querySelectorAll("button, [role=button]")];
-      const chosen = all.find((button) => button.dataset.pontil === known);
-      if (chosen) return chosen;
-      const named = all.filter((button) => /\bChrome\b/.test(button.textContent) && button.textContent.trim().length < 48);
-      return named.find((button) => /^\W*add to chrome/i.test(button.textContent.trim())) ?? named.find((button) => button.disabled);
-    };
     const update = () => {
-      const id = current();
-      if (id !== known) { known = id; state = "add"; since = Date.now(); told = ""; for (const old of document.querySelectorAll("[data-pontil]")) delete old.dataset.pontil; }
+      const id = store.name();
+      if (id !== known) {
+        known = id; state = "add"; since = Date.now(); told = "";
+        for (const old of document.querySelectorAll("[data-pontil]")) delete old.dataset.pontil;
+      }
+      store.tidy();
       if (!id) return;
-      const button = find(), text = button && label(button);
+      const button = document.querySelector("[data-pontil]") ?? store.find(), text = button && label(button);
       if (text) {
         button.dataset.pontil = id;
         if (text.data !== words[state]) text.data = words[state];
-        const isBusy = state === "adding";
-        if (button.disabled !== isBusy) button.disabled = isBusy;
+        if ("disabled" in button && button.disabled !== (state === "adding")) button.disabled = state === "adding";
+        button.style.opacity = state === "adding" ? "0.6" : "";
         button.removeAttribute("aria-disabled");
         if (told !== "button") { told = "button"; post({ type: "store", event: "button", id }); }
       } else if (!told && Date.now() - since > 4000) {
@@ -54,18 +72,21 @@
         post({ type: "store", event: "no-button", id });
       }
     };
-    globalThis.pontil = Object.assign(globalThis.pontil ?? {}, { showStore: (next, id) => { if (id === current()) { state = next; update(); } } });
-    // Before the store's own code, which would only suggest installing Chrome.
+    globalThis.pontil = Object.assign(globalThis.pontil ?? {}, { showStore: (next, id) => { if (id === store.name()) { state = next; update(); } } });
+    // Before the store's own code, which would only suggest another browser.
     for (const name of ["click", "mousedown", "mouseup", "pointerdown", "pointerup"]) {
       window.addEventListener(name, (event) => {
         const button = event.target instanceof Element && event.target.closest("[data-pontil]");
-        if (!button || !current()) return;
+        if (!button || !store.name()) return;
         event.stopImmediatePropagation();
         event.preventDefault();
-        if (name === "click" && event.isTrusted && state !== "adding") post({ type: "store", event: "click", id: current() });
+        if (name === "click" && event.isTrusted && state !== "adding") post({ type: "store", event: "click", id: store.name() });
       }, { capture: true });
     }
-    setInterval(update, 400);
+    let waiting = 0;
+    const soon = () => { waiting ||= setTimeout(() => { waiting = 0; update(); }, 60); };
+    new MutationObserver(soon).observe(document, { childList: true, subtree: true });
+    setInterval(update, 1500);
   }
 
   // Sign-in forms.

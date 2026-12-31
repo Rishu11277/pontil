@@ -22,8 +22,8 @@ final class ExtensionManager: NSObject {
     }
 
     private(set) var installed: [Installed] = []
-    /// Extensions from the Chrome Web Store that are being added right now.
-    private(set) var arriving: Set<String> = []
+    /// Extensions from a store that are being added right now.
+    private(set) var arriving: Set<StoreItem> = []
     /// Newer versions that ask for more than the person agreed to.
     private(set) var waitingUpdates: Set<String> = []
     /// Changes whenever an extension updates its button or badge.
@@ -95,8 +95,8 @@ final class ExtensionManager: NSObject {
         let file = package(info.id), files = unpacked(info.id)
         if Unpacker.isCurrent(files) { return files }
         if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-            if let id = info.chromeID {
-                guard let data = try? await ChromeStore.archive(of: id) else { return nil }
+            if let store = info.store {
+                guard let data = try? await store.download().archive else { return nil }
                 try? data.write(to: file, options: .atomic)
             } else {
                 // Parts can arrive over several rounds. This runs again after each one.
@@ -116,7 +116,7 @@ final class ExtensionManager: NSObject {
 
     private func start(_ item: WKWebExtension, _ info: ExtensionInfo) {
         let context = WKWebExtensionContext(for: item)
-        context.uniqueIdentifier = info.chromeID ?? info.id
+        context.uniqueIdentifier = info.chromeID ?? info.firefoxID ?? info.id
         // A lasting address, so what an extension's own pages store is still there the next time.
         if let base = URL(string: info.chromeID.map { "chrome-extension://\($0)/" } ?? "webkit-extension://\(info.id)/") { context.baseURL = base }
         context.isInspectable = true
@@ -134,21 +134,23 @@ final class ExtensionManager: NSObject {
     /// Installs a folder, a .zip or a Chrome .crx after showing what it wants access to.
     func install(from source: URL, approval: ((WKWebExtension) -> Bool)? = nil) async throws {
         let archive = try await Unpacker.archive(from: source)
-        try await add(archive, chromeID: nil, approval: approval ?? { self.confirm($0) })
+        try await add(archive, approval: approval ?? { self.confirm($0) })
     }
 
-    /// Installs an extension from the Chrome Web Store.
-    func installFromStore(_ id: String, approval: ((WKWebExtension) -> Bool)? = nil) async throws {
-        guard arriving.insert(id).inserted else { return }
-        defer { arriving.remove(id) }
-        let archive: Data
+    func installed(from item: StoreItem) -> Installed? { installed.first { $0.info.store == item } }
+
+    /// Installs an extension from the Chrome Web Store or Firefox Add-ons.
+    func installFromStore(_ item: StoreItem, approval: ((WKWebExtension) -> Bool)? = nil) async throws {
+        guard arriving.insert(item).inserted else { return }
+        defer { arriving.remove(item) }
+        let download: (archive: Data, maker: String?)
         do {
-            archive = try await ChromeStore.archive(of: id)
+            download = try await item.download()
         } catch is ExtensionPackage.Problem {
             throw Problem(errorDescription: "The download is damaged or isn't signed by the extension's maker, so Pontil didn't add it.")
         }
-        try await add(archive, chromeID: id, approval: approval ?? { self.confirm($0) })
-        waitingUpdates.remove(id)
+        try await add(download.archive, from: item, maker: download.maker, approval: approval ?? { self.confirm($0) })
+        if let id = installed(from: item)?.id { waitingUpdates.remove(id) }
     }
 
     /// Adds a Safari extension that an app on this Mac brings along.
@@ -165,8 +167,9 @@ final class ExtensionManager: NSObject {
         changed()
     }
 
-    private func add(_ archive: Data, chromeID: String?, approval: (WKWebExtension) -> Bool) async throws {
-        let trial = folder.appending(path: ".\(UUID().uuidString)", directoryHint: .isDirectory), trialFile = trial.appendingPathExtension("zip")
+    private func add(_ archive: Data, from store: StoreItem? = nil, maker: String? = nil, approval: (WKWebExtension) -> Bool) async throws {
+        let name = ".\(UUID().uuidString)"
+        let trial = folder.appending(path: name, directoryHint: .isDirectory), trialFile = folder.appending(path: name + ".zip", directoryHint: .notDirectory)
         defer { for file in [trial, trialFile] { try? FileManager.default.removeItem(at: file) } }
         try archive.write(to: trialFile)
         try await Unpacker.unpack(trialFile, to: trial)
@@ -183,13 +186,20 @@ final class ExtensionManager: NSObject {
         guard approval(item) else { return }
 
         // Named after the extension, so installing it again updates it, on every Mac.
-        let id = chromeID ?? String(ExtensionPart.checksum(Data((item.displayName ?? "extension").utf8)).prefix(24))
+        func short(_ text: String) -> String { String(ExtensionPart.checksum(Data(text.utf8)).prefix(24)) }
+        var info = ExtensionInfo(id: short(item.displayName ?? "extension"), name: item.displayName ?? "Extension", isEnabled: true, checksum: ExtensionPart.checksum(archive))
+        switch store {
+        case .chrome(let name): (info.id, info.chromeID) = (name, name)
+        case .firefox(let name): (info.id, info.firefoxID, info.firefoxName) = ("firefox-" + short(maker ?? name), maker, name)
+        case nil: break
+        }
+        let id = info.id
         let old = installed.first { $0.id == id }
         if let old { unload(old) }
         try archive.write(to: package(id), options: .atomic)
-        let parts = chromeID == nil && archive.count <= Self.largestSyncedPackage ? ExtensionPart.split(archive, id: id) : []
-        let info = ExtensionInfo(
-            id: id, name: item.displayName ?? "Extension", isEnabled: old?.isEnabled ?? true, partCount: parts.count, checksum: ExtensionPart.checksum(archive), chromeID: chromeID)
+        let parts = store == nil && archive.count <= Self.largestSyncedPackage ? ExtensionPart.split(archive, id: id) : []
+        info.partCount = parts.count
+        info.isEnabled = old?.isEnabled ?? true
         for part in parts { try await database.save(part, kind: .extensionPart, id: part.id) }
         // Saved last, so another Mac learns about the extension once its parts are on the way.
         try await database.save(info, kind: .extensionInfo, id: id)
@@ -198,18 +208,21 @@ final class ExtensionManager: NSObject {
         changed()
     }
 
-    /// Gets newer versions from the Chrome Web Store once a day. A version that asks for more access waits for the person.
+    /// Gets newer versions from the stores once a day. A version that asks for more access waits for the person.
     func updateFromStore() async {
         let key = "lastExtensionUpdate"
         guard Demo.dataFolder == nil, UserDefaults.standard.double(forKey: key) < Date.now.timeIntervalSince1970 - 86_400 else { return }
-        let items = installed.compactMap { item in item.info.chromeID.map { (id: $0, version: item.version) } }
-        guard !items.isEmpty else { return }
+        let chrome = installed.compactMap { item in item.info.chromeID.map { (id: $0, version: item.version) } }
+        let firefox = installed.compactMap { item in item.info.firefoxID.map { (id: $0, version: item.version) } }
+        guard !chrome.isEmpty || !firefox.isEmpty else { return }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: key)
-        for id in await ChromeStore.updates(for: items).keys {
-            guard let old = installed.first(where: { $0.id == id })?.context.webExtension else { continue }
-            try? await installFromStore(id) { new in
-                let asksForMore = !new.requestedPermissions.isSubset(of: old.requestedPermissions) || !new.allRequestedMatchPatterns.isSubset(of: old.allRequestedMatchPatterns)
-                if asksForMore { self.waitingUpdates.insert(id) }
+        let newer = Set(await ChromeStore.updates(for: chrome).keys).union(await FirefoxStore.updates(for: firefox).keys)
+        for old in installed where newer.contains(old.info.chromeID ?? old.info.firefoxID ?? "") {
+            guard let store = old.info.store else { continue }
+            let before = old.context.webExtension
+            try? await installFromStore(store) { new in
+                let asksForMore = !new.requestedPermissions.isSubset(of: before.requestedPermissions) || !new.allRequestedMatchPatterns.isSubset(of: before.allRequestedMatchPatterns)
+                if asksForMore { self.waitingUpdates.insert(old.id) }
                 return !asksForMore
             }
         }

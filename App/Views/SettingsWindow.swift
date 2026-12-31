@@ -80,7 +80,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .passwords: "passwords logins save autofill csv import touch id"
         case .account: "account sync sign in recovery key username encryption macs devices server"
         case .shortcuts: "keyboard shortcuts keys gestures swipe pinch trackpad"
-        case .extensions: "extensions add-ons plugins crx zip chrome web store safari app store"
+        case .extensions: "extensions add-ons plugins crx zip xpi chrome web store firefox mozilla safari app store"
         case .importing: "import chrome safari firefox arc brave zen bookmarks history html"
         }
     }
@@ -794,10 +794,13 @@ private struct ExtensionSettings: View {
                 row(ColorTile(symbol: "puzzlepiece.extension.fill", color: Palette.blue), "Chrome Web Store", "Open an extension there and click “Add to Pontil”") {
                     Button("Open Store") { (browser.regularWindow ?? browser.openWindow()).open(ChromeStore.page, in: .newTab) }.buttonStyle(.main)
                 }
+                row(ColorTile(symbol: "flame.fill", color: Palette.orange), "Firefox Add-ons", "Works the same way") {
+                    Button("Open Store") { (browser.regularWindow ?? browser.openWindow()).open(FirefoxStore.page, in: .newTab) }.buttonStyle(.main)
+                }
                 row(ColorTile(symbol: "safari.fill", color: Palette.teal), "Safari extensions", "Get them in the App Store, then add them below") {
                     Button("Open App Store") { NSWorkspace.shared.open(SafariExtension.store) }.buttonStyle(.standard)
                 }
-                row(ColorTile(symbol: "folder.fill", color: Palette.gray), "From a file", "A folder, a .zip or a .crx file") {
+                row(ColorTile(symbol: "folder.fill", color: Palette.gray), "From a file", "A folder, a .zip, a .crx or an .xpi file") {
                     Button("Choose…") { choose() }.buttonStyle(.standard).disabled(isInstalling)
                 }
                 if let problem { Text(problem).foregroundStyle(Careful()) }
@@ -819,8 +822,8 @@ private struct ExtensionSettings: View {
                 if manager.installed.isEmpty { Text("No extensions yet").foregroundStyle(.secondary) }
                 ForEach(manager.installed) { item in
                     row(icon(item), item.name, item.warning ?? item.context.webExtension.displayDescription ?? "Version \(item.version)") {
-                        if manager.waitingUpdates.contains(item.id) {
-                            Button("Update…") { install { try await manager.installFromStore(item.id) } }.buttonStyle(.main).help("The new version asks for more access")
+                        if let store = item.info.store, manager.waitingUpdates.contains(item.id) {
+                            Button("Update…") { install { try await manager.installFromStore(store) } }.buttonStyle(.main).help("The new version asks for more access")
                         }
                         if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) }.buttonStyle(.standard) }
                         Button("Remove", systemImage: "trash") { manager.remove(item) }.buttonStyle(QuietButtonStyle()).help("Remove")
@@ -852,7 +855,7 @@ private struct ExtensionSettings: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.message = "Choose an extension folder, .zip or .crx file."
+        panel.message = "Choose an extension folder, .zip, .crx or .xpi file."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         install { try await browser.extensions.install(from: url) }
     }

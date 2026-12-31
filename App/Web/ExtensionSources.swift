@@ -50,10 +50,12 @@ nonisolated enum Unpacker {
         let process = Process()
         process.executableURL = URL(filePath: tool)
         process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw ExtensionManager.Problem(errorDescription: "The package couldn't be read.") }
+        // A complaint about one file's date or owner is no reason to give up. Whether everything needed is there is checked next.
+        if process.terminationStatus != 0 { NSLog("Pontil: \(tool) ended with \(process.terminationStatus)") }
     }
 }
 
