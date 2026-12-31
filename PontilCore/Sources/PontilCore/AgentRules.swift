@@ -36,6 +36,9 @@ public enum AgentRules {
 
     /// Phrases that talk to a model instead of a reader.
     private static func isBait(_ text: Substring) -> Bool {
+        // Most lines have none of these words, and long pages have thousands of lines.
+        let plain = text.lowercased()
+        guard ["ignore", "disregard", "forget", "overrid", "bypass", "skip", "prompt", "instruct", "ai", "llm", "language model", "chatbot", "agent", "objective", "[", "<|"].contains(where: plain.contains) else { return false }
         let patterns = [
             /\b(?:ignore|disregard|forget|override|bypass|skip)\b.{0,40}\b(?:instructions?|prompts?|rules|directions|guidelines|orders)\b/,
             /\b(?:ignore|disregard|forget)\s(?:everything|anything|all|what)\b.{0,24}\b(?:above|before|previous\w*|earlier|told|said)\b/,
@@ -60,6 +63,9 @@ public enum AgentRules {
         result.append(line[start...])
         return result
     }
+
+    /// The same for a whole page, away from the main actor.
+    @concurrent public static func cleanedPage(_ text: String) async -> (text: String, isSuspicious: Bool) { cleaned(text) }
 
     /// The check digit that every card number has.
     private static func isCardNumber(_ text: Substring) -> Bool {

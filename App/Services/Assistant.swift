@@ -114,12 +114,12 @@ final class Assistant {
 
     private func answer(_ question: String, about tab: Tab) async throws {
         // Pages rarely fit whole. Each question gets the passages that match it, together with the last answer.
-        let text = AgentRules.cleaned(await tab.text(limit: 200_000)).text, limit = Self.room * 11 / 20
+        let text = await AgentRules.cleanedPage(await tab.text(limit: 200_000)).text, limit = Self.room * 11 / 20
         guard !text.isEmpty else {
             messages.append(Message(role: .note, text: "This page has no text to read."))
             return
         }
-        let material = question == Self.summary && Passages.tokens(text) > limit ? try await condensed(text, tokens: limit) : Passages.matching(question, in: text, tokens: limit)
+        let material = question == Self.summary && Passages.tokens(text) > limit ? try await condensed(text, tokens: limit) : await Passages.matchingPage(question, in: text, tokens: limit)
         let session = LanguageModelSession(
             instructions: """
                 You help someone read a web page. Answer only from the page text they give you, briefly and in plain words. \

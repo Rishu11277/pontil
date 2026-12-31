@@ -61,6 +61,9 @@ public enum Passages {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { ($0.count > 2 || $0.contains(where: \.isNumber)) && !common.contains(String($0)) }.map { String($0.prefix(5)) }
     }
 
+    /// The same, away from the main actor.
+    @concurrent public static func matchingPage(_ question: String, in text: String, tokens limit: Int) async -> String { matching(question, in: text, tokens: limit) }
+
     /// The passages that fit into `limit` tokens and match the question best, in the order of the page. The start always comes along, because it says
     /// what the page is about. Without a word in common, it is simply the start of the page.
     public static func matching(_ question: String, in text: String, tokens limit: Int) -> String {
