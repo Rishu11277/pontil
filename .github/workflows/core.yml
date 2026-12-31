@@ -1,6 +1,7 @@
 name: Core
 on:
   push:
+    branches: [main]
     paths: ["PontilCore/**", "server/**", ".github/workflows/core.yml"]
 permissions:
   contents: read
