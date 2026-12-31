@@ -172,7 +172,7 @@ final class Browser {
 
     // MARK: Session
 
-    private struct Session: Codable { var windows: [WindowSnapshot] }
+    private nonisolated struct Session: Codable { var windows: [WindowSnapshot] }
     @ObservationIgnored private var lastSnapshot: WindowSnapshot?
     private var sessionFile: URL { folder.appending(path: "Session.json") }
 
@@ -366,7 +366,8 @@ final class Browser {
             var copy = pin
             copy.order = Double(index)
             if let position = pins.firstIndex(where: { $0.id == pin.id }) { pins[position] = copy }
-            if copy != pin { write { try await $0.save(copy, kind: .pin, id: copy.id.uuidString) } }
+            let moved = copy
+            if moved != pin { write { try await $0.save(moved, kind: .pin, id: moved.id.uuidString) } }
         }
         pins.sort { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
     }

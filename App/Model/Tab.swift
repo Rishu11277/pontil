@@ -202,7 +202,7 @@ final class Tab: NSObject, Identifiable {
         offeredLogin = nil
     }
 
-    private func observe(_ view: PontilWebView) {
+    private func observe(_ view: WKWebView) {
         // WebKit reports these on the main thread. The checked closures below rely on that.
         func watch<Value>(_ path: KeyPath<WKWebView, Value>, _ update: @escaping (Tab, WKWebView) -> Void) {
             observers.append(
@@ -338,7 +338,7 @@ final class Tab: NSObject, Identifiable {
         if failure != nil, let url { return load(failure?.url ?? url) }
         if webView == nil { return wake() }
         if webView?.url == nil, let url { return load(url) }
-        fromOrigin ? webView?.reloadFromOrigin() : webView?.reload()
+        _ = fromOrigin ? webView?.reloadFromOrigin() : webView?.reload()
     }
 
     func stop() { webView?.stopLoading() }

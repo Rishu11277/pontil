@@ -4,7 +4,7 @@ import PontilCore
 import SwiftUI
 import WebKit
 
-struct TabSnapshot: Codable, Sendable {
+nonisolated struct TabSnapshot: Codable, Sendable {
     var id: UUID
     var spaceID: UUID
     var url: URL?
@@ -13,7 +13,7 @@ struct TabSnapshot: Codable, Sendable {
     var state: Data?
 }
 
-struct WindowSnapshot: Codable, Sendable {
+nonisolated struct WindowSnapshot: Codable, Sendable {
     var frame: NSRect?
     var spaceID: UUID
     var tabs: [TabSnapshot]
