@@ -43,6 +43,14 @@
     if (event.isTrusted && event.target instanceof HTMLInputElement) post({ type: "login-blur" });
   }, true);
 
+  // Whether leaving now could lose something the person wrote.
+  let hasTyped = false;
+  document.addEventListener("input", (event) => {
+    const node = event.composedPath()[0];
+    if (event.isTrusted && !["password", "search", "checkbox", "radio", "range"].includes(node?.type)) hasTyped = true;
+  }, { passive: true, capture: true });
+  document.addEventListener("submit", () => { hasTyped = false; }, true);
+
   let lastUsername = "";
   const capture = () => {
     const field = passwords(document).findLast((node) => node.value);
@@ -89,6 +97,8 @@
       const text = (root?.innerText ?? "").trim();
       return (text.length > 400 ? text : document.body?.innerText ?? "").slice(0, limit);
     },
+
+    hasTyped() { return hasTyped; },
 
     selection() { return String(getSelection() ?? "").trim().slice(0, 500); },
 

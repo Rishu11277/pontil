@@ -98,7 +98,7 @@ import WebKit
         try await loaded(other, "Basic")
         #expect(tab.canSleep)
         window.sleepOthers()
-        #expect(tab.isAsleep)
+        try await until("the hidden tab sleeps") { tab.isAsleep }
         #expect(tab.title == "Notes")
         window.select(tab)
         #expect(!tab.isAsleep)
@@ -309,6 +309,11 @@ import WebKit
         #expect(Set(browser.downloads.items.map(\.name)) == ["studio.css", "studio 2.css"])
         let missing = browser.downloads.items.filter { !$0.exists }
         #expect(missing.isEmpty)
+        // Without this mark macOS would open a downloaded app without checking it.
+        for item in browser.downloads.items {
+            let mark = try item.file?.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties
+            #expect(mark?[kLSQuarantineAgentNameKey as String] as? String == "Pontil")
+        }
         browser.downloads.clearFinished()
     }
 
@@ -568,7 +573,6 @@ import WebKit
         let tab = window.open(page("article.html"), in: .newTab)
         try await loaded(tab, "How glass learned to hold light")
         #expect(try await script(tab, "return document.fullscreenEnabled || document.webkitFullscreenEnabled") as? Bool == true)
-        #expect(try await script(tab, "return document.createElement('video').webkitSupportsPresentationMode('picture-in-picture')") as? Bool == true)
         let agent = try #require(try await script(tab, "return navigator.userAgent") as? String)
         #expect(agent.contains("Version/") && agent.hasSuffix("Safari/605.1.15"), "\(agent)")
         #expect(try await script(tab, "return Boolean(window.WebGL2RenderingContext && navigator.gpu)") as? Bool == true)
@@ -577,6 +581,119 @@ import WebKit
         window.copyLink()
         #expect(NSPasteboard.general.string(forType: .string) == page("article.html").absoluteString)
         #expect(window.toast != nil)
+    }
+
+    @Test func videosPopOut() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("video.html"), in: .newTab)
+        try await loaded(tab, "Video")
+        try await until("the video is ready") { (try? await script(tab, "return document.querySelector('video').readyState") as? Int) ?? 0 >= 2 }
+        guard try await script(tab, "return document.querySelector('video').webkitSupportsPresentationMode('picture-in-picture')") as? Bool == true else {
+            print("PERF picture in picture is not available on this Mac")
+            return
+        }
+        tab.togglePictureInPicture()
+        try await until("the video pops out") {
+            (try? await script(tab, "return document.querySelector('video').webkitPresentationMode") as? String) == "picture-in-picture"
+        }
+        tab.togglePictureInPicture()
+        try await until("the video comes back") {
+            (try? await script(tab, "return document.querySelector('video').webkitPresentationMode") as? String) == "inline"
+        }
+    }
+
+    @Test func addressWaitsForItsPage() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        // A page heads somewhere that never answers. The address must not claim it has arrived.
+        _ = try await script(tab, "setTimeout(() => { location.href = '/slow' }, 50)")
+        try await until("the next page starts") { tab.isLoading }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(tab.url == page("basic.html"))
+        // An address the person chose shows at once, and goes away again if they stop.
+        tab.load(page("slow?chosen"))
+        #expect(tab.url == page("slow?chosen"))
+        try await Task.sleep(for: .milliseconds(300))
+        tab.stop()
+        try await until("stopping brings the address back") { tab.url == page("basic.html") && !tab.isLoading }
+
+        tab.load(page("untitled"))
+        try await until("a page without a title goes by its site") { tab.url == page("untitled") && tab.displayTitle == "localhost" }
+    }
+
+    @Test func goingBackFromAFailedPage() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        let dead = URL(string: "http://localhost:9/")!
+        tab.load(dead)
+        try await until("the failure shows") { tab.failure != nil }
+        #expect(tab.url == dead)
+        #expect(tab.canGoBack)
+        tab.goBack()
+        #expect(tab.failure == nil)
+        #expect(tab.url == page("basic.html"))
+        #expect(try await script(tab, "return document.title") as? String == "Basic")
+    }
+
+    @Test func unsavedWorkIsProtected() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        _ = try await script(tab, """
+            document.body.innerHTML = '<textarea id=t style="position:fixed;inset:0;width:100%;height:100%"></textarea>';
+            addEventListener('beforeunload', (event) => event.preventDefault());
+            """)
+        try await Task.sleep(for: .milliseconds(300))
+        try click(window, x: 700, y: 400)
+        try await until("the text box has the cursor") { (try? await script(tab, "return document.activeElement.id") as? String) == "t" }
+        _ = try await script(tab, "document.execCommand('insertText', false, 'a long letter')")
+
+        let other = window.open(page("notes.html"), in: .newTab)
+        try await loaded(other, "Notes")
+        await tab.sleepIfSafe()
+        #expect(!tab.isAsleep)
+
+        let host = try #require(window.controller?.window)
+        window.close(tab)
+        try await until("it asks before closing") { host.attachedSheet != nil }
+        #expect(window.currentTab === tab)
+        host.endSheet(try #require(host.attachedSheet), returnCode: .alertSecondButtonReturn)
+        try await until("the question goes away") { host.attachedSheet == nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(window.tabs.contains { $0 === tab })
+        window.close(tab)
+        try await until("it asks again") { host.attachedSheet != nil }
+        host.endSheet(try #require(host.attachedSheet), returnCode: .alertFirstButtonReturn)
+        try await until("then it closes") { !window.tabs.contains { $0 === tab } }
+    }
+
+    @Test func sheetsDoNotBlockQuitting() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        window.editingSpace = .init(space: nil)
+        let host = try #require(window.controller?.window)
+        try await until("the sheet opens") { host.attachedSheet?.preventsApplicationTerminationWhenModal == false }
+        window.editingSpace = nil
+        try await until("the sheet closes") { host.attachedSheet == nil }
+    }
+
+    @Test func closedWindowsComeBack() async throws {
+        let window = try await newWindow()
+        let tab = window.open(page("notes.html"), in: .newTab)
+        try await loaded(tab, "Notes")
+        close(window)
+        #expect(browser.canReopenWindow)
+        browser.reopenWindow()
+        let back = try #require(browser.activeWindow)
+        defer { close(back) }
+        #expect(back !== window)
+        #expect(back.tabs.map(\.url) == [page("notes.html")])
     }
 
     @Test func layoutsFitSmallWindows() async throws {

@@ -15,6 +15,7 @@ final class ContentBlocker {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let store: WKContentRuleListStore?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var lastTry = Date.now
 
     private static let sources = [
         URL(string: "https://easylist.to/easylist/easylist.txt")!,
@@ -55,6 +56,13 @@ final class ContentBlocker {
 
     func updateNow() { Task { await update() } }
 
+    /// Pontil can stay open for weeks, so the lists are checked while it runs. After a failure it waits an hour.
+    func refreshIfOld() {
+        guard isEnabled, -lastTry.timeIntervalSinceNow > 3_600 else { return }
+        if case .ready(_, let updated) = status, -updated.timeIntervalSinceNow < Self.lifetime { return }
+        updateNow()
+    }
+
     private func load(_ identifiers: [String]) async -> Bool {
         guard let store, !identifiers.isEmpty else { return false }
         var found: [WKContentRuleList] = []
@@ -80,6 +88,7 @@ final class ContentBlocker {
         let previous = status
         guard previous != .updating else { return }
         status = .updating
+        lastTry = .now
         var texts: [String] = []
         for source in Self.sources {
             guard let (data, response) = try? await URLSession.shared.data(from: source),

@@ -19,6 +19,8 @@ final class DownloadItem: Identifiable {
     @ObservationIgnored fileprivate var download: WKDownload?
     @ObservationIgnored fileprivate var resumeData: Data?
     @ObservationIgnored fileprivate weak var webView: WKWebView?
+    @ObservationIgnored fileprivate var isPrivate = false
+    @ObservationIgnored fileprivate var page: URL?
     @ObservationIgnored fileprivate var observation: NSKeyValueObservation?
 
     init(source: URL?, name: String) {
@@ -59,10 +61,12 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         items.insert(item, at: 0)
         attach(download, to: item)
         item.webView = tab?.webView
+        item.isPrivate = tab?.isPrivate == true
+        item.page = tab?.url
         startCount += 1
         // A tab that opened only to start a download has nothing to show.
         if let tab, tab.webView?.backForwardList.currentItem == nil, let window = tab.window, tab.failure == nil {
-            if window.peek === tab { window.closePeek() } else if window.contains(tab) { window.close(tab) }
+            if window.peek === tab { window.closePeek() } else if window.contains(tab) { window.close(tab, isAgreed: true) }
         }
     }
 
@@ -136,6 +140,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = item(for: download) else { return }
+        quarantine(item)
         finish(item, .finished)
         if let path = item.file?.path(percentEncoded: false) {
             if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64 { item.received = size }
@@ -143,6 +148,24 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
             DistributedNotificationCenter.default().post(name: .init("com.apple.DownloadFileFinished"), object: path)
         }
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+    }
+
+    /// Marks the file as coming from the internet, so macOS checks it for malware before it first opens.
+    private func quarantine(_ item: DownloadItem) {
+        guard var file = item.file else { return }
+        var mark: [String: Any] = [
+            kLSQuarantineAgentNameKey as String: "Pontil", kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String,
+            kLSQuarantineTimeStampKey as String: Date.now,
+        ]
+        if let id = Bundle.main.bundleIdentifier { mark[kLSQuarantineAgentBundleIdentifierKey as String] = id }
+        // macOS keeps these addresses in a log, which a private window must not leave behind.
+        if !item.isPrivate {
+            mark[kLSQuarantineDataURLKey as String] = item.source
+            mark[kLSQuarantineOriginURLKey as String] = item.page
+        }
+        var values = URLResourceValues()
+        values.quarantineProperties = mark
+        do { try file.setResourceValues(values) } catch { NSLog("Pontil could not mark a download: \(error)") }
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {

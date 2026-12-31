@@ -154,7 +154,7 @@ struct FailureView: View {
             HStack {
                 Button("Try Again") { tab.reload() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
                 if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.glass) }
-                if failure.kind == .certificate, let host = failure.url?.host() {
+                if failure.kind == .certificate, let host = failure.url?.host(), PageCoordinator.canAccept(host) {
                     Button("Visit Anyway") {
                         PageCoordinator.acceptCertificate(for: host)
                         tab.reload()
@@ -162,7 +162,7 @@ struct FailureView: View {
                     .buttonStyle(.glass)
                 }
             }
-            .padding(.top, 6)
+            .controlSize(.large).buttonBorderShape(.capsule).padding(.top, 6)
         }
         .padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -211,7 +211,7 @@ struct StartPage: View {
                 VStack(spacing: 6) {
                     Text("Private Window").font(.title2.weight(.semibold))
                     Text("Pontil forgets history, cookies and searches from this window when you close it. Websites and your network can still see your visits.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 400)
+                        .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
                 }
             }
             Button { window.showCommandBar(.newTab) } label: {

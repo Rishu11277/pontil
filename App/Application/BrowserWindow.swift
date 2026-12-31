@@ -132,6 +132,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) { Browser.shared.didFocus(model) }
+
+    /// Quitting should work even while a sheet such as the welcome is open.
+    func windowWillBeginSheet(_ notification: Notification) {
+        Task { window?.attachedSheet?.preventsApplicationTerminationWhenModal = false }
+    }
     func windowDidResize(_ notification: Notification) {
         (window as? BrowserWindow)?.placeControls()
         Browser.shared.scheduleSave()

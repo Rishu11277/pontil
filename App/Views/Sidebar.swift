@@ -75,7 +75,7 @@ struct AddressPill: View {
                     if let tab, tab.url != nil {
                         Image(systemName: symbol(for: tab)).font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(tab.isExposed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                            .help(tab.isExposed ? "Not encrypted" : "Secure")
+                            .help(tab.failure != nil ? "This page didn't load" : tab.isExposed ? "Not encrypted" : tab.isLocal ? "On this Mac or your network" : "Encrypted connection")
                         Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
                             .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
                     } else {
@@ -117,6 +117,7 @@ struct AddressPill: View {
         guard let url = tab.url else { return "globe" }
         if url.isFileURL { return "doc" }
         if !url.isWeb { return "puzzlepiece.extension" }
+        if tab.failure != nil { return "exclamationmark.circle" }
         return tab.isExposed ? "lock.open.fill" : tab.isLocal ? "desktopcomputer" : "lock.fill"
     }
 }

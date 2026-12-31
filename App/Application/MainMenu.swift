@@ -99,7 +99,9 @@ enum MainMenu {
             MenuAction.item(.newTab) { anyWindow().newTab() },
             MenuAction.item(.newWindow) { browser.openWindow() },
             MenuAction.item(.newPrivateWindow) { browser.openWindow(isPrivate: true) },
-            MenuAction.item(.reopenTab, when: { window?.canReopenTab == true }) { window?.reopenTab() },
+            MenuAction.item(.reopenTab, when: { window?.canReopenTab == true || browser.canReopenWindow }) {
+                if let window { window.reopenTab() } else { browser.reopenWindow() }
+            },
             MenuAction.item(.openAddress) { anyWindow().showCommandBar(.edit) },
             MenuAction.item("Open File…", KeyCombo("o")) { openFile() },
             .separator(),

@@ -27,21 +27,27 @@ enum DemoScene {
                     window.commandBar?.text = "gla"
                 case "top": browser.settings.layout = .top
                 case "split": window.splitWithNeighbor()
-                case "reader": window.currentTab?.toggleReader()
-                case "article": window.selectTab(at: 4)
+                case "article": window.selectTab(at: 0)
                 case "library": window.toggleLibrary(.history)
                 case "general": SettingsWindow.show(.general)
+                case "tabs": SettingsWindow.show(.tabs)
+                case "pages": SettingsWindow.show(.pages)
+                case "passwords": SettingsWindow.show(.passwords)
+                case "importing": SettingsWindow.show(.importing)
                 case "privacy": SettingsWindow.show(.privacy)
                 case "extensions": SettingsWindow.show(.extensions)
                 case "space": window.editingSpace = .init(space: nil)
                 case "peek": window.open(site.appending(path: "article.html"), in: .peek)
                 case "dark":
                     browser.settings.theme = .dark
-                    window.selectTab(at: 4)
+                    window.selectTab(at: 0)
                 case "blue":
                     window.select(space: browser.spaces[1].id)
                     window.open(site.appending(path: "article.html"), in: .newTab)
-                case "controls": browser.settings.theme = .dark
+                case "reader":
+                    window.selectTab(at: 0)
+                    try? await Task.sleep(for: .seconds(1))
+                    window.currentTab?.toggleReader()
                 case "edge": browser.settings.pageFrame = .edgeToEdge
                 case "edgetop":
                     browser.settings.pageFrame = .edgeToEdge

@@ -126,13 +126,14 @@ final class Browser {
         return model
     }
 
-    /// Brings back the window that was closed last, for a click on the Dock icon.
+    var canReopenWindow: Bool { !closedWindows.isEmpty }
+
+    /// Brings back the window that was closed last, or opens an empty one.
     func reopenWindow() {
-        guard let snapshot = lastSnapshot, !snapshot.tabs.isEmpty else {
+        guard let snapshot = closedWindows.popLast() else {
             openWindow()
             return
         }
-        lastSnapshot = nil
         show(WindowModel(snapshot: snapshot, spaces: spaces, pins: pins), frame: snapshot.frame)
     }
 
@@ -155,8 +156,11 @@ final class Browser {
     }
 
     func didClose(_ model: WindowModel) {
-        // Keep the last window's tabs, so closing it does not lose them.
-        if !model.isPrivate, !windows.contains(where: { $0 !== model && !$0.isPrivate }) { lastSnapshot = model.snapshot() }
+        if !model.isPrivate {
+            let snapshot = model.snapshot()
+            if !snapshot.tabs.isEmpty { closedWindows.append(snapshot) }
+            if closedWindows.count > 10 { closedWindows.removeFirst() }
+        }
         model.close()
         extensions.didClose(window: model)
         windows.removeAll { $0 === model }
@@ -178,7 +182,7 @@ final class Browser {
     // MARK: Session
 
     private nonisolated struct Session: Codable { var windows: [WindowSnapshot] }
-    @ObservationIgnored private var lastSnapshot: WindowSnapshot?
+    @ObservationIgnored private var closedWindows: [WindowSnapshot] = []
     private var sessionFile: URL { folder.appending(path: "Session.json") }
 
     private func restoreSession() {
@@ -186,7 +190,7 @@ final class Browser {
         else { return }
         guard settings.startup == .restore else {
             // Starting fresh still offers the last window from the Dock icon.
-            lastSnapshot = session.windows.last
+            closedWindows = session.windows.filter { !$0.tabs.isEmpty }
             return
         }
         for snapshot in session.windows {
@@ -208,7 +212,8 @@ final class Browser {
     private func save() async {
         let regular = windows.filter { !$0.isPrivate }
         var snapshots = regular.map { $0.snapshot() }
-        if snapshots.isEmpty, let lastSnapshot { snapshots = [lastSnapshot] }
+        // Closing the last window does not lose its tabs.
+        if snapshots.isEmpty, let last = closedWindows.last { snapshots = [last] }
         let session = Session(windows: snapshots), file = sessionFile
         await Task.detached(priority: .utility) {
             guard let data = try? JSONEncoder().encode(session) else { return }
@@ -224,12 +229,16 @@ final class Browser {
 
     /// Puts tabs to sleep that have been out of sight for a while. They wake where they were.
     private func sweep(isUrgent: Bool = false) {
+        if !isUrgent {
+            blocker.refreshIfOld()
+            Task { await UpdateChecker.check(isManual: false) }
+        }
         guard isUrgent || settings.sleepAfterMinutes > 0 else { return }
         let limit = isUrgent ? 20 : Double(settings.sleepAfterMinutes) * 60
         for window in windows {
             let visible = Set(window.visibleTabs.map(\.id))
             for tab in window.tabs where !visible.contains(tab.id) && tab.canSleep && -tab.lastActive.timeIntervalSinceNow > limit {
-                tab.sleep()
+                Task { await tab.sleepIfSafe() }
             }
         }
     }
@@ -384,8 +393,10 @@ final class Browser {
     /// Returns whether the page is bookmarked afterwards.
     @discardableResult
     func toggleBookmark(url: URL, title: String) -> Bool {
-        if let existing = bookmarks.first(where: { $0.url == url }) {
-            remove(existing)
+        // Two Macs can each have bookmarked it before they synced.
+        let existing = bookmarks.filter { $0.url == url }
+        if !existing.isEmpty {
+            existing.forEach(remove)
             return false
         }
         add([Bookmark(url: url, title: title)])
@@ -407,7 +418,7 @@ final class Browser {
 
     func remove(_ bookmark: Bookmark) {
         bookmarks.removeAll { $0.id == bookmark.id }
-        bookmarkedURLs.remove(bookmark.url)
+        if !bookmarks.contains(where: { $0.url == bookmark.url }) { bookmarkedURLs.remove(bookmark.url) }
         write { try await $0.remove(kind: .bookmark, id: bookmark.id.uuidString) }
     }
 

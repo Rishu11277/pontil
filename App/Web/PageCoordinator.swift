@@ -11,6 +11,8 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     init(tab: Tab) { self.tab = tab }
 
+    static func hasAccepted(_ host: String?) -> Bool { host.map { acceptedCertificates[$0] != nil } ?? false }
+    static func canAccept(_ host: String) -> Bool { rejectedCertificates[host] != nil }
     static func acceptCertificate(for host: String) {
         if let certificate = rejectedCertificates[host] { acceptedCertificates[host] = certificate }
     }
@@ -74,7 +76,11 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { tab.didStart() }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tab.didCommit() }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        dialogCount = 0
+        isSilenced = false
+        tab.didCommit()
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { tab.didFinish() }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { tab.didCrash() }
 
@@ -90,10 +96,10 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         case NSURLErrorCannotConnectToHost: .refused
         case NSURLErrorTimedOut: .timedOut
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
-            NSURLErrorServerCertificateNotYetValid, NSURLErrorSecureConnectionFailed: .certificate
+            NSURLErrorServerCertificateNotYetValid: .certificate
         default: .other
         }
-        tab.failure = PageFailure(kind: kind, url: failing, detail: error.localizedDescription)
+        tab.didFail(PageFailure(kind: kind, url: failing, detail: error.localizedDescription))
     }
 
     func webView(
@@ -171,7 +177,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webViewDidClose(_ webView: WKWebView) {
         guard let window = tab.window else { return }
-        window.peek === tab ? window.closePeek() : window.close(tab)
+        window.peek === tab ? window.closePeek() : window.close(tab, isAgreed: true)
     }
 
     // MARK: Dialogs
@@ -179,6 +185,22 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         guard let host = tab.webView?.window else { return await MainActor.run { alert.runModal() } }
         return await alert.beginSheetModal(for: host)
+    }
+
+    /// Some pages trap people with one message after another. From the second on, there is a way to stop them.
+    private var dialogCount = 0
+    private var isSilenced = false
+
+    private func ask(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        if isSilenced { return .cancel }
+        dialogCount += 1
+        if dialogCount > 1 {
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Don't show more messages from this page"
+        }
+        let answer = await present(alert)
+        if alert.suppressionButton?.state == .on { isSilenced = true }
+        return answer
     }
 
     private func dialog(_ message: String, _ frame: WKFrameInfo) -> NSAlert {
@@ -192,14 +214,14 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
-        _ = await present(dialog(message, frame))
+        _ = await ask(dialog(message, frame))
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
         let alert = dialog(message, frame)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        return await present(alert) == .alertFirstButtonReturn
+        return await ask(alert) == .alertFirstButtonReturn
     }
 
     func webView(
@@ -212,7 +234,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
-        return await present(alert) == .alertFirstButtonReturn ? field.stringValue : nil
+        return await ask(alert) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
@@ -231,6 +253,22 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     // MARK: WebKit extras (see the note in Tab)
+
+    /// The page has unsaved work and is about to go away.
+    @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    func confirmLeaving(_ webView: WKWebView, message: String, frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        if let window = tab.window, window.tab(tab.id) != nil { window.select(tab) }
+        Task {
+            // Gives a tab that was in the background time to appear, so the question sits on its page.
+            await Task.yield()
+            let alert = NSAlert()
+            alert.messageText = "Leave this page?"
+            alert.informativeText = "Changes you made on \(tab.host) may not be saved."
+            alert.addButton(withTitle: "Leave")
+            alert.addButton(withTitle: "Stay")
+            completionHandler(await present(alert) == .alertFirstButtonReturn)
+        }
+    }
 
     @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
     func contentRule(_ webView: WKWebView, identifier: String, action: NSObject, url: URL) {

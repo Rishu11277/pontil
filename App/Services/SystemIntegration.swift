@@ -80,14 +80,16 @@ final class UpdateChecker {
         var html_url: URL
     }
 
+    private static var lastTry = Date.distantPast
     static var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
     static func check(isManual: Bool) async {
         let defaults = UserDefaults.standard
         if !isManual {
             guard Demo.dataFolder == nil, Browser.shared.settings.checksForUpdates,
-                defaults.double(forKey: "lastUpdateCheck") < Date.now.timeIntervalSince1970 - 86_400
+                defaults.double(forKey: "lastUpdateCheck") < Date.now.timeIntervalSince1970 - 86_400, lastTry.timeIntervalSinceNow < -3_600
             else { return }
+            lastTry = .now
         }
         var request = URLRequest(url: Links.latestRelease)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")

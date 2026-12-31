@@ -36,7 +36,7 @@ final class Tab: NSObject, Identifiable {
     var icon: NSImage?
     private(set) var isLoading = false
     private(set) var progress = 0.0
-    private(set) var canGoBack = false
+    private var hasEarlierPage = false
     private(set) var canGoForward = false
     private(set) var isSecure = false
     private(set) var isPlaying = false
@@ -60,6 +60,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored private var lastVisit: URL?
     @ObservationIgnored private lazy var coordinator = PageCoordinator(tab: self)
     @ObservationIgnored private var isBlockingApplied = false
+    @ObservationIgnored private var isDozing = false
+    /// The page that opened this one could write into it, so it stays nameless until its own address has loaded.
+    @ObservationIgnored private var hidesAddressUntilLoaded = false
     /// A sign-in waiting to see whether the page accepted it.
     @ObservationIgnored var pendingLogin: PendingLogin?
 
@@ -93,6 +96,7 @@ final class Tab: NSObject, Identifiable {
         title = ""
         super.init()
         configuration.userContentController = WebSetup.makeContentController()
+        hidesAddressUntilLoaded = true
         attach(PontilWebView(frame: opener.webView?.frame ?? .zero, configuration: configuration))
     }
 
@@ -125,7 +129,7 @@ final class Tab: NSObject, Identifiable {
     /// Whether others on the network could read or change this page.
     var isExposed: Bool {
         guard let url, url.isWeb, !isLocal, failure == nil else { return false }
-        return url.scheme == "http" || (!isSecure && !isLoading && webView != nil)
+        return url.scheme == "http" || PageCoordinator.hasAccepted(url.host()) || (!isSecure && !isLoading && webView != nil)
     }
 
     // MARK: Life cycle
@@ -151,6 +155,16 @@ final class Tab: NSObject, Identifiable {
     }
 
     var canSleep: Bool { webView != nil && !isPlaying && !isCapturing && !isLoading && pendingLogin == nil && url?.isWeb == true }
+
+    /// Sleeps unless that would lose something, such as words typed into a form.
+    func sleepIfSafe() async {
+        guard canSleep, !isDozing else { return }
+        isDozing = true
+        defer { isDozing = false }
+        guard await call("return pontil.hasTyped()") as? Bool != true, canSleep, window?.visibleTabs.contains(where: { $0 === self }) == false
+        else { return }
+        sleep()
+    }
 
     func sleep() {
         guard let webView else { return }
@@ -222,7 +236,7 @@ final class Tab: NSObject, Identifiable {
         watch(\.title) { tab, view in tab.titleChanged(view.title ?? "") }
         watch(\.isLoading) { $0.isLoading = $1.isLoading }
         watch(\.estimatedProgress) { $0.progress = $1.estimatedProgress }
-        watch(\.canGoBack) { $0.canGoBack = $1.canGoBack }
+        watch(\.canGoBack) { $0.hasEarlierPage = $1.canGoBack }
         watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }
         watch(\.hasOnlySecureContent) { $0.isSecure = $1.hasOnlySecureContent }
         watch(\.themeColor) { $0.pageColor = $1.themeColor }
@@ -235,9 +249,22 @@ final class Tab: NSObject, Identifiable {
         }
     }
 
+    /// The address of the page on screen. WebKit's own `url` already names the next page while that is still loading.
+    private var addressOnScreen: URL? {
+        guard let webView, webView.responds(to: Selector(("_committedURL"))) else { return webView?.url }
+        return webView.value(forKey: "_committedURL") as? URL
+    }
+
     private func urlChanged(_ new: URL?) {
         // WebKit briefly reports nothing between pages. Keep showing the page we are leaving.
         guard let new, new != url || lastVisit == nil else { return }
+        // A page can start loading a bank and never finish, so an address shows only once its page is really there.
+        let onScreen = addressOnScreen
+        guard onScreen == new || (onScreen == nil && !hidesAddressUntilLoaded) else { return }
+        arrive(at: new)
+    }
+
+    private func arrive(at new: URL) {
         let changedSite = new.host() != url?.host()
         url = new
         if changedSite { loadIcon() }
@@ -265,17 +292,26 @@ final class Tab: NSObject, Identifiable {
     func didCommit() {
         blockedCount = 0
         reader = nil
-        if let new = webView?.url { url = new }
+        if let new = webView?.url { arrive(at: new) }
         applyZoom()
     }
 
     func didFinish() {
+        // A page without a title must not keep the last one's.
+        if webView?.title?.isEmpty == true { title = "" }
         recordVisit()
         Browser.shared.extensions.didChange(tab: self, [.loading])
         if let pendingLogin {
             self.pendingLogin = nil
             Task { offeredLogin = await Browser.shared.passwords.offerToSave(pendingLogin) }
         }
+    }
+
+    func didFail(_ new: PageFailure) {
+        failure = new
+        guard let address = new.url, address != url else { return }
+        url = address
+        loadIcon()
     }
 
     func didBlock() { blockedCount += 1 }
@@ -348,7 +384,16 @@ final class Tab: NSObject, Identifiable {
     }
 
     func stop() { webView?.stopLoading() }
+
+    /// When a page fails to load, the one before it is still there behind the message.
+    private var isPageBehindFailure: Bool { failure != nil && failure?.kind != .crashed && addressOnScreen != nil }
+    var canGoBack: Bool { isPageBehindFailure || hasEarlierPage }
+
     func goBack() {
+        if isPageBehindFailure, let address = addressOnScreen {
+            failure = nil
+            return arrive(at: address)
+        }
         failure = nil
         webView?.goBack()
     }
@@ -508,6 +553,14 @@ final class Tab: NSObject, Identifiable {
     // MARK: WebKit extras
     // These use WebKit methods that Safari relies on but Apple does not document. Each one is checked before use,
     // so a future macOS without them loses the feature and nothing else.
+
+    /// Whether the page can close right away. A page with unsaved work asks first, then WebKit calls `webViewDidClose`.
+    func closesQuietly() -> Bool {
+        let selector = Selector(("_tryClose"))
+        guard let webView, failure == nil, webView.responds(to: selector), let method = webView.method(for: selector) else { return true }
+        typealias TryClose = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(method, to: TryClose.self)(webView, selector)
+    }
 
     private func applyMute() {
         let selector = Selector(("_setPageMuted:"))

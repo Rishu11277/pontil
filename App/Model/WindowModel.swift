@@ -153,8 +153,10 @@ final class WindowModel: NSObject, Identifiable {
             while position < tabs.count, tabs[position].openerID == opener.id { position += 1 }
             tabs.insert(tab, at: position)
             tab.openerID = opener.id
-        } else if opener != nil {
-            tabs.insert(tab, at: 0)
+        } else if let opener {
+            let position = tabs.firstIndex { $0.pinID == nil && $0.openerID != opener.id } ?? tabs.count
+            tabs.insert(tab, at: position)
+            tab.openerID = opener.id
         } else if Browser.shared.settings.newTabPosition == .afterCurrent, let current = currentTab, current.pinID == nil,
             let index = tabs.firstIndex(where: { $0 === current })
         {
@@ -220,7 +222,7 @@ final class WindowModel: NSObject, Identifiable {
 
     func sleepOthers() {
         let visible = Set(visibleTabs.map(\.id))
-        for tab in tabs where !visible.contains(tab.id) && tab.canSleep { tab.sleep() }
+        for tab in tabs where !visible.contains(tab.id) { Task { await tab.sleepIfSafe() } }
         show(Toast(symbol: "moon.fill", text: "Other tabs are asleep"))
     }
 
@@ -277,7 +279,9 @@ final class WindowModel: NSObject, Identifiable {
         }
     }
 
-    func close(_ tab: Tab) {
+    /// A page with unsaved work asks first, and closes later if the person agrees.
+    func close(_ tab: Tab, isAgreed: Bool = false) {
+        guard isAgreed || tab.closesQuietly() else { return }
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         let wasCurrent = currentTab === tab
         let row = orderedTabs
@@ -312,8 +316,12 @@ final class WindowModel: NSObject, Identifiable {
 
     var canReopenTab: Bool { !closed.isEmpty }
 
+    /// Brings back the last closed tab, or the last closed window once there are none left.
     func reopenTab() {
-        guard var snapshot = closed.popLast() else { return }
+        guard var snapshot = closed.popLast() else {
+            if Browser.shared.canReopenWindow { Browser.shared.reopenWindow() }
+            return
+        }
         if Browser.shared.space(snapshot.spaceID) == nil { snapshot.spaceID = spaceID }
         if let pin = snapshot.pinID, tabs.contains(where: { $0.pinID == pin }) || !Browser.shared.pins.contains(where: { $0.id == pin }) {
             snapshot.pinID = nil
@@ -395,6 +403,8 @@ final class WindowModel: NSObject, Identifiable {
     }
 
     func spacesChanged(_ spaces: [Space]) {
+        // Private windows stand apart from Spaces.
+        guard !isPrivate else { return }
         let known = Set(spaces.map(\.id))
         for tab in tabs where !known.contains(tab.spaceID) {
             remove(from: tab)

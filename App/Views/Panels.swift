@@ -97,6 +97,7 @@ struct PageControls: View {
 
     private var connection: String {
         guard tab.url?.isWeb == true else { return "Not a website" }
+        if tab.failure != nil { return "This page didn't load" }
         if tab.isLocal { return "On this Mac or your network" }
         return tab.isExposed ? "Not encrypted. Don't enter passwords here." : "Encrypted connection"
     }

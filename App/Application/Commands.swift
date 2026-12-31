@@ -175,10 +175,11 @@ enum Command: String, CaseIterable, Identifiable {
         return KeyCombo(text: custom)
     }
 
-    /// Commands a page may never take over, so there is always a way out of a tab.
+    /// Commands a page may never take over, so there is always a way out of a tab. Showing the sidebar is not one of
+    /// them: ⌘S saves in many web editors, and those come first.
     static let reserved: [Command] = [
         .newTab, .openAddress, .reopenTab, .closeTab, .nextTab, .previousTab, .newWindow, .newPrivateWindow, .closeWindow, .settings,
-        .toggleSidebar, .nextSpace, .previousSpace,
+        .nextSpace, .previousSpace,
     ]
 
     static func using(_ combo: KeyCombo) -> Command? { allCases.first { $0.combo == combo } }

@@ -22,7 +22,7 @@ jobs:
           xcodebuild build-for-testing -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build -skipPackagePluginValidation 2>&1 | tee /tmp/build.log | grep -E "error:|warning:|BUILD|TEST BUILD" | sort -u | head -150
       - name: Serve the test site
-        run: nohup python3 -m http.server 8080 --directory AppTests/Site > /tmp/site.log 2>&1 &
+        run: nohup python3 AppTests/serve.py > /tmp/site.log 2>&1 &
       - name: Start a local sync server
         working-directory: server
         run: |
@@ -69,7 +69,7 @@ jobs:
             [ "$1" = plain ] && ps -o rss=,%cpu= -p $(pgrep -x Pontil | head -1) | awk '{print "PERF idle " $1/1024 " MB, " $2 "% CPU"}'
             pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
           }
-          for scene in plain article command top split reader library controls dark blue edge edgetop start private assistant hidden peek space settings general privacy extensions account shortcuts failure welcome; do
+          for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages privacy passwords extensions importing account shortcuts failure welcome; do
             shoot $scene $scene $PONTIL_SITE 8
           done
           shoot web-wikipedia web https://en.wikipedia.org/wiki/Glassblowing 12
@@ -78,6 +78,13 @@ jobs:
           shoot web-github web https://github.com/WebKit/WebKit 13
           shoot web-google web https://accounts.google.com/ 13
           shoot web-apple web https://www.apple.com/macos/ 13
+          # Leaves one window alone for a while, then looks at what it costs.
+          mkdir -p /tmp/pontil-idle
+          open -n $APP --env PONTIL_DEMO=/tmp/pontil-idle --env PONTIL_SCENE=plain --env PONTIL_SITE=$PONTIL_SITE; sleep 75
+          PID=$(pgrep -x Pontil | head -1)
+          top -l 3 -s 5 -pid $PID -stats pid,cpu,mem,threads,command | tail -1 | sed 's/^/PERF after 75 s: /'
+          sample $PID 3 -file /tmp/idle.txt > /dev/null 2>&1 && grep -A 45 "com.apple.main-thread" /tmp/idle.txt | cut -c1-150 | head -45
+          pkill -x Pontil || true
           ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Pontil* 2>/dev/null | head -2); do head -c 6000 "$f"; done
       - name: Publish screenshots
