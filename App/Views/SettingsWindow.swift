@@ -80,7 +80,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .passwords: "passwords logins save autofill csv import touch id"
         case .account: "account sync sign in recovery key username encryption macs devices server"
         case .shortcuts: "keyboard shortcuts keys gestures swipe pinch trackpad"
-        case .extensions: "extensions add-ons plugins crx zip chrome"
+        case .extensions: "extensions add-ons plugins crx zip chrome web store safari app store"
         case .importing: "import chrome safari firefox arc brave zen bookmarks history html"
         }
     }
@@ -785,32 +785,66 @@ private struct ExtensionSettings: View {
     @Environment(Browser.self) private var browser
     @State private var problem: String?
     @State private var isInstalling = false
+    @State private var safari: [SafariExtension] = []
 
     var body: some View {
         let manager = browser.extensions
         Groups {
-            Section {
-                SettingRow("Add an extension", problem ?? "Choose a folder, .zip or .crx. Those made for Safari work best, and many made for Chrome do too.") {
-                    Button("Choose…") { choose() }.buttonStyle(.main).disabled(isInstalling)
+            Section("Get more") {
+                row(ColorTile(symbol: "puzzlepiece.extension.fill", color: Palette.blue), "Chrome Web Store", "Open an extension there and click “Add to Pontil”") {
+                    Button("Open Store") { (browser.regularWindow ?? browser.openWindow()).open(ChromeStore.page, in: .newTab) }.buttonStyle(.main)
                 }
+                row(ColorTile(symbol: "safari.fill", color: Palette.teal), "Safari extensions", "Get them in the App Store, then add them below") {
+                    Button("Open App Store") { NSWorkspace.shared.open(SafariExtension.store) }.buttonStyle(.standard)
+                }
+                row(ColorTile(symbol: "folder.fill", color: Palette.gray), "From a file", "A folder, a .zip or a .crx file") {
+                    Button("Choose…") { choose() }.buttonStyle(.standard).disabled(isInstalling)
+                }
+                if let problem { Text(problem).foregroundStyle(Careful()) }
+            }
+            let offers = safari.filter { source in source.isPortable && !manager.installed.contains { $0.info.safariID == source.id } }
+            Section {
+                ForEach(offers) { source in
+                    row(Image(nsImage: NSWorkspace.shared.icon(forFile: source.app.path(percentEncoded: false))).resizable().frame(width: 24, height: 24), source.name, "Comes with \(source.app.deletingPathExtension().lastPathComponent)") {
+                        Button("Add") { install { try await manager.add(source) } }.buttonStyle(.main).disabled(isInstalling)
+                    }
+                }
+            } header: {
+                if !offers.isEmpty { Text("Safari extensions on this Mac") }
+            } footer: {
+                let others = safari.filter { !$0.isPortable }.map(\.name)
+                if !offers.isEmpty, !others.isEmpty { Text("Only Safari itself can run \(others.formatted()).") }
             }
             Section("Installed") {
                 if manager.installed.isEmpty { Text("No extensions yet").foregroundStyle(.secondary) }
                 ForEach(manager.installed) { item in
-                    HStack(spacing: Theme.inset) {
-                        if let icon = item.context.webExtension.icon(for: CGSize(width: 32, height: 32)) {
-                            Image(nsImage: icon).resizable().frame(width: 24, height: 24)
-                        } else {
-                            ColorTile(symbol: "puzzlepiece.extension", color: Palette.purple)
+                    row(icon(item), item.name, item.warning ?? item.context.webExtension.displayDescription ?? "Version \(item.version)") {
+                        if manager.waitingUpdates.contains(item.id) {
+                            Button("Update…") { install { try await manager.installFromStore(item.id) } }.buttonStyle(.main).help("The new version asks for more access")
                         }
-                        SettingRow(item.name, item.context.webExtension.displayDescription ?? "Version \(item.version)") {
-                            if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) }.buttonStyle(.standard) }
-                            Button("Remove", systemImage: "trash") { manager.remove(item) }.buttonStyle(QuietButtonStyle()).help("Remove")
-                            Toggle(item.name, isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.switch)
-                        }
+                        if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) }.buttonStyle(.standard) }
+                        Button("Remove", systemImage: "trash") { manager.remove(item) }.buttonStyle(QuietButtonStyle()).help("Remove")
+                        Toggle(item.name, isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
+        }
+        .task { safari = await SafariExtension.find() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { safari = await SafariExtension.find() } }
+    }
+
+    private func row(_ icon: some View, _ title: String, _ detail: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: Theme.inset) {
+            icon
+            SettingRow(title, detail, control: control)
+        }
+    }
+
+    @ViewBuilder private func icon(_ item: ExtensionManager.Installed) -> some View {
+        if let icon = item.context.webExtension.icon(for: CGSize(width: 32, height: 32)) {
+            Image(nsImage: icon).resizable().frame(width: 24, height: 24)
+        } else {
+            ColorTile(symbol: "puzzlepiece.extension", color: Palette.purple)
         }
     }
 
@@ -820,10 +854,14 @@ private struct ExtensionSettings: View {
         panel.canChooseFiles = true
         panel.message = "Choose an extension folder, .zip or .crx file."
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        install { try await browser.extensions.install(from: url) }
+    }
+
+    private func install(_ work: @escaping () async throws -> Void) {
         problem = nil
         isInstalling = true
         Task {
-            do { try await browser.extensions.install(from: url) } catch { problem = error.localizedDescription }
+            do { try await work() } catch { problem = error.localizedDescription }
             isInstalling = false
         }
     }

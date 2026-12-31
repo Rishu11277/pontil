@@ -7,7 +7,7 @@ public enum AddressParser {
         case search(String)
     }
 
-    private static let directSchemes: Set<String> = ["http", "https", "file", "about", "webkit-extension", "data", "blob"]
+    private static let directSchemes: Set<String> = ["http", "https", "file", "about", "webkit-extension", "chrome-extension", "data", "blob"]
     private static let fileExtensions: Set<String> = [
         "js", "ts", "py", "rb", "rs", "swift", "md", "txt", "json", "html", "css", "cpp", "java", "kt", "pdf", "png",
         "jpg", "exe", "dmg", "zip", "csv", "xml", "yml", "yaml", "toml", "log",

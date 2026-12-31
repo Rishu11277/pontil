@@ -201,6 +201,30 @@ struct PickerBar: View {
 }
 
 /// Offers to fill, create or save a password. Nothing happens without a click.
+/// Shown on a page of the Chrome Web Store when its own button can't be used.
+struct StoreOffer: View {
+    let window: WindowModel
+    let id: String
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let isAdded = browser.extensions.installed.contains { $0.id == id }, isArriving = browser.extensions.arriving.contains(id)
+        HStack(spacing: Theme.inset) {
+            ColorTile(symbol: "puzzlepiece.extension.fill", color: Palette.purple)
+            Text(isAdded ? "Added to Pontil" : "Use this in Pontil").font(Theme.heading)
+            Spacer(minLength: 8)
+            if isArriving {
+                ProgressView().controlSize(.small)
+            } else if isAdded {
+                Button("Manage") { SettingsWindow.show(.extensions) }.buttonStyle(.standard)
+            } else {
+                Button("Add to Pontil") { window.addFromStore(id) }.buttonStyle(.main)
+            }
+        }
+        .padding(16).frame(width: 320).floating()
+    }
+}
+
 struct LoginOfferView: View {
     let tab: Tab
     let offer: LoginOffer

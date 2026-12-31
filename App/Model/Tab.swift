@@ -53,6 +53,8 @@ final class Tab: NSObject, Identifiable {
     /// Set while the person points at something to hide.
     private(set) var picking: Picking?
     var offeredLogin: LoginOffer?
+    /// The extension to offer, on a store page whose own button Pontil could not take over.
+    var storeOffer: String?
     var isMuted = false { didSet { applyMute() } }
     private(set) var zoom: CGFloat = 1
 
@@ -516,6 +518,11 @@ final class Tab: NSObject, Identifiable {
     var ownRulesHere: [String] {
         guard !host.isEmpty else { return [] }
         return Browser.shared.settings.ownFilters.split(whereSeparator: \.isNewline).map(String.init).filter { $0.hasPrefix(host + "##") }
+    }
+
+    /// Tells a page of the Chrome Web Store what its button should say.
+    func showStore(_ state: String, for id: String) {
+        Task { _ = try? await webView?.callAsyncJavaScript("pontil.showStore(state, id)", arguments: ["state": state, "id": id], in: nil, contentWorld: WebSetup.world) }
     }
 
     func startPicking() {

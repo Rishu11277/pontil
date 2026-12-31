@@ -531,14 +531,53 @@ import WebKit
         await #expect(throws: (any Error).self) { try await browser.extensions.install(from: page("nothing")) }
     }
 
+    @Test func missingPartsOfChromeDoNotStopAnExtension() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let folder = URL.temporaryDirectory.appending(path: "pontil-ext-\(UUID())")
+        try FileManager.default.createDirectory(at: folder.appending(path: "js"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manifest = """
+            {"manifest_version":3,"name":"Gaps","version":"1.0", // Chrome allows comments here
+            "permissions":["storage","downloads","sidePanel","tabGroups"],"host_permissions":["<all_urls>"],
+            "background":{"service_worker":"js/worker.js"},
+            "content_scripts":[{"matches":["<all_urls>"],"js":["ask.js"]}]}
+            """
+        try Data(manifest.utf8).write(to: folder.appending(path: "manifest.json"))
+        // Without stand-ins the first line throws, and the listener below never exists.
+        let worker = """
+            chrome.downloads.onChanged.addListener(() => {}); chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+            importScripts("helper.js");
+            chrome.runtime.onMessage.addListener((message, sender, answer) => { answer("hello " + helper + " " + chrome.tabGroups.TAB_GROUP_ID_NONE); return true; });
+            """
+        try Data(worker.utf8).write(to: folder.appending(path: "js/worker.js"))
+        try Data("self.helper = 'there'".utf8).write(to: folder.appending(path: "js/helper.js"))
+        try Data("chrome.runtime.sendMessage('hi').then((text) => { document.documentElement.dataset.answer = text })".utf8).write(to: folder.appending(path: "ask.js"))
+        try await browser.extensions.install(from: folder) { _ in true }
+        let item = try #require(browser.extensions.installed.first { $0.name == "Gaps" })
+        defer { browser.extensions.remove(item) }
+        #expect(item.warning?.contains("downloads") == true)
+        #expect(item.context.errors.isEmpty, "\(item.context.errors)")
+        let tab = window.open(page("basic.html"), in: .newTab)
+        try await loaded(tab, "Basic")
+        try await until("its worker answers") { (try? await script(tab, "return document.documentElement.dataset.answer")) as? String == "hello there -1" }
+    }
+
+    @Test func findsSafariExtensions() async throws {
+        // Whatever is on this Mac, each one found has a name and a real place.
+        for item in await SafariExtension.find() {
+            #expect(!item.name.isEmpty && FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)))
+        }
+    }
+
     @Test func readsChromePackages() throws {
         let zip = Data([0x50, 0x4B, 3, 4, 9, 9])
-        #expect(try ExtensionManager.archive(from: zip) == zip)
+        #expect(try ExtensionPackage.archive(from: zip) == zip)
         let version3 = Data("Cr24".utf8) + Data([3, 0, 0, 0, 5, 0, 0, 0]) + Data(repeating: 7, count: 5) + zip
-        #expect(try ExtensionManager.archive(from: version3) == zip)
+        #expect(try ExtensionPackage.archive(from: version3) == zip)
         let version2 = Data("Cr24".utf8) + Data([2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0]) + Data(repeating: 7, count: 3) + zip
-        #expect(try ExtensionManager.archive(from: version2) == zip)
-        #expect(throws: (any Error).self) { try ExtensionManager.archive(from: Data("hello, not a package".utf8)) }
+        #expect(try ExtensionPackage.archive(from: version2) == zip)
+        #expect(throws: (any Error).self) { try ExtensionPackage.archive(from: Data("hello, not a package".utf8)) }
     }
 
     @Test func movesAndReordersTabs() async throws {

@@ -19,6 +19,55 @@
   document.addEventListener("mouseover", (event) => { try { report(linkFor(event)); } catch { report(""); } }, { passive: true, capture: true });
   document.addEventListener("mouseleave", () => report(""), { passive: true });
 
+  // On the Chrome Web Store, the store's own button adds the extension to Pontil.
+  if (isTop && location.hostname === "chromewebstore.google.com") {
+    const words = { add: "Add to Pontil", adding: "Adding…", added: "In Pontil" };
+    let known = "", state = "add", since = 0, told = "";
+    const current = () => location.pathname.match(/\/detail\/(?:[^/]+\/)?([a-p]{32})(?:\/|$)/)?.[1] ?? "";
+    const label = (button) => {
+      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data.trim()) return node;
+      return null;
+    };
+    // Banners that suggest installing Chrome have buttons too. The one that adds the extension says so, or is switched off here.
+    const find = () => {
+      const all = [...document.querySelectorAll("button, [role=button]")];
+      const chosen = all.find((button) => button.dataset.pontil === known);
+      if (chosen) return chosen;
+      const named = all.filter((button) => /\bChrome\b/.test(button.textContent) && button.textContent.trim().length < 48);
+      return named.find((button) => /^\W*add to chrome/i.test(button.textContent.trim())) ?? named.find((button) => button.disabled);
+    };
+    const update = () => {
+      const id = current();
+      if (id !== known) { known = id; state = "add"; since = Date.now(); told = ""; for (const old of document.querySelectorAll("[data-pontil]")) delete old.dataset.pontil; }
+      if (!id) return;
+      const button = find(), text = button && label(button);
+      if (text) {
+        button.dataset.pontil = id;
+        if (text.data !== words[state]) text.data = words[state];
+        const isBusy = state === "adding";
+        if (button.disabled !== isBusy) button.disabled = isBusy;
+        button.removeAttribute("aria-disabled");
+        if (told !== "button") { told = "button"; post({ type: "store", event: "button", id }); }
+      } else if (!told && Date.now() - since > 4000) {
+        told = "no-button";
+        post({ type: "store", event: "no-button", id });
+      }
+    };
+    globalThis.pontil = Object.assign(globalThis.pontil ?? {}, { showStore: (next, id) => { if (id === current()) { state = next; update(); } } });
+    // Before the store's own code, which would only suggest installing Chrome.
+    for (const name of ["click", "mousedown", "mouseup", "pointerdown", "pointerup"]) {
+      window.addEventListener(name, (event) => {
+        const button = event.target instanceof Element && event.target.closest("[data-pontil]");
+        if (!button || !current()) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        if (name === "click" && event.isTrusted && state !== "adding") post({ type: "store", event: "click", id: current() });
+      }, { capture: true });
+    }
+    setInterval(update, 400);
+  }
+
   // Sign-in forms.
   const isPassword = (node) => node instanceof HTMLInputElement && node.type === "password" && !node.disabled && !node.readOnly;
   const visible = (node) => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
@@ -96,6 +145,7 @@
   };
 
   globalThis.pontil = {
+    ...globalThis.pontil,
     fill(username, password) {
       const field = passwords(document)[0];
       const user = usernameFor(field);

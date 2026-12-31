@@ -132,13 +132,19 @@ public struct ExtensionInfo: Codable, Identifiable, Sendable, Hashable {
     public var isEnabled: Bool
     public var partCount: Int
     public var checksum: String
+    /// Its name in the Chrome Web Store. Every Mac gets it from there, so its package does not have to sync.
+    public var chromeID: String?
+    /// The Safari extension it stands for. It lives inside an app from the App Store.
+    public var safariID: String?
 
-    public init(id: String, name: String, isEnabled: Bool, partCount: Int, checksum: String) {
+    public init(id: String, name: String, isEnabled: Bool, partCount: Int = 0, checksum: String = "", chromeID: String? = nil, safariID: String? = nil) {
         self.id = id
         self.name = name
         self.isEnabled = isEnabled
         self.partCount = partCount
         self.checksum = checksum
+        self.chromeID = chromeID
+        self.safariID = safariID
     }
 }
 

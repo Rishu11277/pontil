@@ -579,6 +579,26 @@ final class WindowModel: NSObject, Identifiable {
 
     // MARK: Page actions
 
+    /// Adds the extension that a page of the Chrome Web Store shows, and keeps the store's own button up to date.
+    func addFromStore(_ id: String) {
+        let tab = currentTab
+        Task {
+            tab?.showStore("adding", for: id)
+            do {
+                try await Browser.shared.extensions.installFromStore(id)
+                if let item = Browser.shared.extensions.installed.first(where: { $0.id == id }) {
+                    show(Toast(symbol: "puzzlepiece.extension.fill", text: "\(item.name) added"))
+                }
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "This extension couldn't be added."
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+            tab?.showStore(Browser.shared.extensions.installed.contains { $0.id == id } ? "added" : "add", for: id)
+        }
+    }
+
     func copyLink() {
         guard let url = currentTab?.url else { return }
         let clean = Browser.shared.settings.cleansLinks ? URLCleaner.clean(url) : url

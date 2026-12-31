@@ -89,7 +89,7 @@ final class Browser {
         }
         source.activate()
         memoryPressure = source
-        Task { await UpdateChecker.check(isManual: false) }
+        Task { await checkForUpdates() }
         if isTemporary {
             let alert = NSAlert()
             alert.messageText = "Pontil can't open its saved data."
@@ -231,11 +231,17 @@ final class Browser {
         await store { try await $0.save(mine, kind: .deviceTabs, id: mine.id) }
     }
 
+    /// Pontil itself and extensions from the Chrome Web Store, each once a day at most.
+    private func checkForUpdates() async {
+        await UpdateChecker.check(isManual: false)
+        await extensions.updateFromStore()
+    }
+
     /// Puts tabs to sleep that have been out of sight for a while. They wake where they were.
     private func sweep(isUrgent: Bool = false) {
         if !isUrgent {
             blocker.refreshIfOld()
-            Task { await UpdateChecker.check(isManual: false) }
+            Task { await checkForUpdates() }
         }
         guard isUrgent || settings.sleepAfterMinutes > 0 else { return }
         let limit = isUrgent ? 20 : Double(settings.sleepAfterMinutes) * 60

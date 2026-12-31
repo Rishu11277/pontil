@@ -61,6 +61,7 @@ final class BrowserWindow: PlainWindow {
             tab.zoomIn()
             return true
         }
+        if model?.isPrivate == false, Browser.shared.extensions.perform(event) { return true }
         return super.performKeyEquivalent(with: event)
     }
 

@@ -7,11 +7,14 @@ import WebKit
 @Observable
 final class ExtensionManager: NSObject {
     struct Installed: Identifiable {
-        var id: String
+        var info: ExtensionInfo
         var context: WKWebExtensionContext
         var isEnabled: Bool
-        var name: String { context.webExtension.displayName ?? "Extension" }
-        var version: String { context.webExtension.displayVersion ?? "" }
+        var id: String { info.id }
+        var name: String { context.webExtension.displayName ?? info.name }
+        var version: String { context.webExtension.version ?? "" }
+        /// What it asks for and cannot have here.
+        var warning: String? { info.safariID == nil ? ExtensionManifest(context.webExtension.manifest).warning : nil }
     }
 
     nonisolated struct Problem: LocalizedError {
@@ -19,6 +22,10 @@ final class ExtensionManager: NSObject {
     }
 
     private(set) var installed: [Installed] = []
+    /// Extensions from the Chrome Web Store that are being added right now.
+    private(set) var arriving: Set<String> = []
+    /// Newer versions that ask for more than the person agreed to.
+    private(set) var waitingUpdates: Set<String> = []
     /// Changes whenever an extension updates its button or badge.
     private(set) var actionRevision = 0
     @ObservationIgnored let controller: WKWebExtensionController
@@ -36,10 +43,12 @@ final class ExtensionManager: NSObject {
         controller = WKWebExtensionController(configuration: .init(identifier: UUID(uuidString: "6A1C2D0E-7B0F-4E5E-9C55-504F4E54494C")!))
         super.init()
         controller.delegate = self
+        WKWebExtension.MatchPattern.registerCustomURLScheme("chrome-extension")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     private func package(_ id: String) -> URL { folder.appending(path: id + ".zip") }
+    private func unpacked(_ id: String) -> URL { folder.appending(path: id, directoryHint: .isDirectory) }
 
     func loadInstalled() async {
         for info in (try? await database.load(.extensionInfo, as: ExtensionInfo.self)) ?? [] {
@@ -65,51 +74,122 @@ final class ExtensionManager: NSObject {
     private func sort() { installed.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
 
     private func load(_ info: ExtensionInfo) async {
-        let file = package(info.id)
-        if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-            // Parts can arrive over several rounds. This runs again after each one.
-            let parts = ((try? await database.load(.extensionPart, as: ExtensionPart.self)) ?? []).filter { $0.extensionID == info.id }
-            guard let data = ExtensionPart.join(parts, for: info) else { return }
-            try? data.write(to: file, options: .atomic)
+        let item: WKWebExtension
+        if let id = info.safariID {
+            // The app that brings it may be missing on this Mac.
+            guard let source = await SafariExtension.find().first(where: { $0.id == id }), let bundle = Bundle(url: source.url),
+                let found = try? await WKWebExtension(appExtensionBundle: bundle)
+            else { return }
+            item = found
+        } else {
+            guard let source = await prepare(info), let found = try? await WKWebExtension(resourceBaseURL: source) else { return }
+            item = found
         }
-        guard let item = try? await WKWebExtension(resourceBaseURL: file) else { return }
-        start(item, id: info.id, isEnabled: info.isEnabled)
+        // Another round of syncing may have loaded it meanwhile.
+        guard !installed.contains(where: { $0.id == info.id }) else { return }
+        start(item, info)
     }
 
-    private func start(_ item: WKWebExtension, id: String, isEnabled: Bool) {
+    /// The unpacked files of an extension, from this Mac, another Mac or the store.
+    private func prepare(_ info: ExtensionInfo) async -> URL? {
+        let file = package(info.id), files = unpacked(info.id)
+        if Unpacker.isCurrent(files) { return files }
+        if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            if let id = info.chromeID {
+                guard let data = try? await ChromeStore.archive(of: id) else { return nil }
+                try? data.write(to: file, options: .atomic)
+            } else {
+                // Parts can arrive over several rounds. This runs again after each one.
+                let parts = ((try? await database.load(.extensionPart, as: ExtensionPart.self)) ?? []).filter { $0.extensionID == info.id }
+                guard let data = ExtensionPart.join(parts, for: info) else { return nil }
+                try? data.write(to: file, options: .atomic)
+            }
+        }
+        do {
+            try await Unpacker.unpack(file, to: files)
+            return files
+        } catch {
+            NSLog("Pontil could not unpack \(info.name): \(error)")
+            return nil
+        }
+    }
+
+    private func start(_ item: WKWebExtension, _ info: ExtensionInfo) {
         let context = WKWebExtensionContext(for: item)
-        context.uniqueIdentifier = id
+        context.uniqueIdentifier = info.chromeID ?? info.id
+        // A lasting address, so what an extension's own pages store is still there the next time.
+        if let base = URL(string: info.chromeID.map { "chrome-extension://\($0)/" } ?? "webkit-extension://\(info.id)/") { context.baseURL = base }
         context.isInspectable = true
         // Everything it asks for was shown and approved when it was installed.
         for permission in item.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
         for pattern in item.allRequestedMatchPatterns { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
-        installed.append(Installed(id: id, context: context, isEnabled: isEnabled))
-        guard isEnabled else { return }
+        installed.append(Installed(info: info, context: context, isEnabled: info.isEnabled))
+        guard info.isEnabled else { return }
         try? controller.load(context)
         if item.hasBackgroundContent { context.loadBackgroundContent { _ in } }
     }
 
+    // MARK: Adding
+
     /// Installs a folder, a .zip or a Chrome .crx after showing what it wants access to.
     func install(from source: URL, approval: ((WKWebExtension) -> Bool)? = nil) async throws {
-        let data = try await Self.readPackage(source)
-        let trial = folder.appending(path: ".\(UUID().uuidString).zip")
-        try data.write(to: trial)
-        defer { try? FileManager.default.removeItem(at: trial) }
+        let archive = try await Unpacker.archive(from: source)
+        try await add(archive, chromeID: nil, approval: approval ?? { self.confirm($0) })
+    }
+
+    /// Installs an extension from the Chrome Web Store.
+    func installFromStore(_ id: String, approval: ((WKWebExtension) -> Bool)? = nil) async throws {
+        guard arriving.insert(id).inserted else { return }
+        defer { arriving.remove(id) }
+        let archive: Data
+        do {
+            archive = try await ChromeStore.archive(of: id)
+        } catch is ExtensionPackage.Problem {
+            throw Problem(errorDescription: "The download is damaged or isn't signed by the extension's maker, so Pontil didn't add it.")
+        }
+        try await add(archive, chromeID: id, approval: approval ?? { self.confirm($0) })
+        waitingUpdates.remove(id)
+    }
+
+    /// Adds a Safari extension that an app on this Mac brings along.
+    func add(_ source: SafariExtension) async throws {
+        guard let bundle = Bundle(url: source.url) else { throw Problem(errorDescription: "The app that has this extension is gone.") }
+        let item: WKWebExtension
+        do { item = try await WKWebExtension(appExtensionBundle: bundle) } catch { throw Problem(errorDescription: "Pontil can't run this extension. \(error.localizedDescription)") }
+        guard confirm(item) else { return }
+        let info = ExtensionInfo(id: "safari-" + ExtensionPart.checksum(Data(source.id.utf8)).prefix(24), name: source.name, isEnabled: true, safariID: source.id)
+        if let old = installed.first(where: { $0.id == info.id }) { unload(old) }
+        try await database.save(info, kind: .extensionInfo, id: info.id)
+        await load(info)
+        sort()
+        changed()
+    }
+
+    private func add(_ archive: Data, chromeID: String?, approval: (WKWebExtension) -> Bool) async throws {
+        let trial = folder.appending(path: ".\(UUID().uuidString)", directoryHint: .isDirectory), trialFile = trial.appendingPathExtension("zip")
+        defer { for file in [trial, trialFile] { try? FileManager.default.removeItem(at: file) } }
+        try archive.write(to: trialFile)
+        try await Unpacker.unpack(trialFile, to: trial)
+        guard let manifest = (try? Data(contentsOf: trial.appending(path: "manifest.json"))).flatMap(ExtensionManifest.init(_:)) else {
+            throw Problem(errorDescription: "This package has no manifest.json, so it isn't an extension.")
+        }
+        if let refusal = manifest.refusal { throw Problem(errorDescription: refusal) }
         let item: WKWebExtension
         do {
             item = try await WKWebExtension(resourceBaseURL: trial)
         } catch {
             throw Problem(errorDescription: "This isn't an extension Pontil can run. \(error.localizedDescription)")
         }
-        guard (approval ?? confirm)(item) else { return }
+        guard approval(item) else { return }
 
         // Named after the extension, so installing it again updates it, on every Mac.
-        let id = String(ExtensionPart.checksum(Data((item.displayName ?? "extension").utf8)).prefix(24))
-        if let old = installed.first(where: { $0.id == id }) { unload(old) }
-        try data.write(to: package(id), options: .atomic)
-        let parts = data.count <= Self.largestSyncedPackage ? ExtensionPart.split(data, id: id) : []
+        let id = chromeID ?? String(ExtensionPart.checksum(Data((item.displayName ?? "extension").utf8)).prefix(24))
+        let old = installed.first { $0.id == id }
+        if let old { unload(old) }
+        try archive.write(to: package(id), options: .atomic)
+        let parts = chromeID == nil && archive.count <= Self.largestSyncedPackage ? ExtensionPart.split(archive, id: id) : []
         let info = ExtensionInfo(
-            id: id, name: item.displayName ?? "Extension", isEnabled: true, partCount: parts.count, checksum: ExtensionPart.checksum(data))
+            id: id, name: item.displayName ?? "Extension", isEnabled: old?.isEnabled ?? true, partCount: parts.count, checksum: ExtensionPart.checksum(archive), chromeID: chromeID)
         for part in parts { try await database.save(part, kind: .extensionPart, id: part.id) }
         // Saved last, so another Mac learns about the extension once its parts are on the way.
         try await database.save(info, kind: .extensionInfo, id: id)
@@ -118,35 +198,21 @@ final class ExtensionManager: NSObject {
         changed()
     }
 
-    @concurrent private static func readPackage(_ source: URL) async throws -> Data {
-        guard (try? source.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
-            return try archive(from: Data(contentsOf: source))
+    /// Gets newer versions from the Chrome Web Store once a day. A version that asks for more access waits for the person.
+    func updateFromStore() async {
+        let key = "lastExtensionUpdate"
+        guard Demo.dataFolder == nil, UserDefaults.standard.double(forKey: key) < Date.now.timeIntervalSince1970 - 86_400 else { return }
+        let items = installed.compactMap { item in item.info.chromeID.map { (id: $0, version: item.version) } }
+        guard !items.isEmpty else { return }
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: key)
+        for id in await ChromeStore.updates(for: items).keys {
+            guard let old = installed.first(where: { $0.id == id })?.context.webExtension else { continue }
+            try? await installFromStore(id) { new in
+                let asksForMore = !new.requestedPermissions.isSubset(of: old.requestedPermissions) || !new.allRequestedMatchPatterns.isSubset(of: old.allRequestedMatchPatterns)
+                if asksForMore { self.waitingUpdates.insert(id) }
+                return !asksForMore
+            }
         }
-        guard FileManager.default.fileExists(atPath: source.appending(path: "manifest.json").path(percentEncoded: false)) else {
-            throw Problem(errorDescription: "This folder has no manifest.json, so it isn't an extension.")
-        }
-        let file = URL.temporaryDirectory.appending(path: "Pontil-\(UUID()).zip")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let tool = Process()
-        tool.executableURL = URL(filePath: "/usr/bin/ditto")
-        tool.arguments = ["-c", "-k", "--norsrc", source.path(percentEncoded: false), file.path(percentEncoded: false)]
-        try tool.run()
-        tool.waitUntilExit()
-        guard tool.terminationStatus == 0 else { throw Problem(errorDescription: "The folder couldn't be read.") }
-        return try Data(contentsOf: file)
-    }
-
-    /// A .crx is a .zip with a signed header in front.
-    nonisolated static func archive(from data: Data) throws -> Data {
-        let bytes = [UInt8](data.prefix(16))
-        if bytes.starts(with: [0x50, 0x4B]) { return data }
-        guard bytes.count == 16, bytes.starts(with: Array("Cr24".utf8)) else {
-            throw Problem(errorDescription: "Choose an extension folder, a .zip or a .crx file.")
-        }
-        func number(at offset: Int) -> Int { (0..<4).reduce(0) { $0 | Int(bytes[offset + $1]) << (8 * $1) } }
-        let start = number(at: 4) == 2 ? 16 + number(at: 8) + number(at: 12) : 12 + number(at: 8)
-        guard start < data.count else { throw Problem(errorDescription: "This .crx file is damaged.") }
-        return data.subdata(in: start..<data.count)
     }
 
     private func confirm(_ item: WKWebExtension) -> Bool {
@@ -155,12 +221,19 @@ final class ExtensionManager: NSObject {
         if hosts.contains(where: { $0.matchesAllHosts || $0.matchesAllURLs }) {
             wants.append("• Read and change every page you visit")
         } else {
-            wants += hosts.compactMap(\.host).sorted().prefix(6).map { "• Read and change \($0)" }
+            wants += Set(hosts.compactMap(\.host)).sorted().prefix(6).map { "• Read and change \($0)" }
         }
-        wants += item.requestedPermissions.map(\.rawValue).sorted().prefix(8).map { "• Use “\($0)”" }
+        let names: [WKWebExtension.Permission: String] = [
+            .cookies: "Read cookies on the pages it can change", .tabs: "See the addresses of your open tabs", .webNavigation: "See which pages you open",
+            .webRequest: "See what pages load", .declarativeNetRequest: "Block or change what pages load", .declarativeNetRequestWithHostAccess: "Block or change what pages load",
+            .clipboardWrite: "Copy to the clipboard", .nativeMessaging: "Talk to an app on this Mac",
+        ]
+        wants += Set(item.requestedPermissions.compactMap { names[$0] }).sorted().map { "• " + $0 }
         let alert = NSAlert()
         alert.messageText = "Add “\(item.displayName ?? "this extension")”?"
-        alert.informativeText = wants.isEmpty ? "It asks for no special access." : "It will be able to:\n" + wants.joined(separator: "\n")
+        var text = wants.isEmpty ? "It asks for no special access." : "It will be able to:\n" + wants.joined(separator: "\n")
+        if let warning = ExtensionManifest(item.manifest).warning { text += "\n\n" + warning }
+        alert.informativeText = text
         alert.icon = item.icon(for: NSSize(width: 64, height: 64))
         alert.addButton(withTitle: "Add Extension")
         alert.addButton(withTitle: "Cancel")
@@ -188,7 +261,7 @@ final class ExtensionManager: NSObject {
     private func unload(_ item: Installed) {
         if item.isEnabled { try? controller.unload(item.context) }
         installed.removeAll { $0.id == item.id }
-        try? FileManager.default.removeItem(at: package(item.id))
+        for file in [package(item.id), unpacked(item.id)] { try? FileManager.default.removeItem(at: file) }
     }
 
     func remove(_ item: Installed) {
@@ -214,6 +287,9 @@ final class ExtensionManager: NSObject {
         if let tab { item.context.userGesturePerformed(in: tab) }
         item.context.performAction(for: tab)
     }
+
+    /// Runs the extension command that a key belongs to, if there is one.
+    func perform(_ event: NSEvent) -> Bool { installed.contains { $0.isEnabled && $0.context.performCommand(for: event) } }
 
     func menuItems(for tab: Tab) -> [NSMenuItem] {
         guard !tab.isPrivate else { return [] }

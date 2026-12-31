@@ -91,9 +91,13 @@ struct RootView: View {
             if let tab = window.currentTab, let offer = tab.offeredLogin {
                 LoginOfferView(tab: tab, offer: offer).id(offer.id).transition(.move(edge: .top).combined(with: .opacity))
             }
+            if !window.isPrivate, let tab = window.currentTab, let id = tab.storeOffer, ChromeStore.id(in: tab.url) == id {
+                StoreOffer(window: window, id: id).transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .animation(Theme.quick, value: window.currentTab?.offeredLogin?.id)
         .animation(Theme.quick, value: window.currentTab?.picking == nil)
+        .animation(Theme.quick, value: window.currentTab?.storeOffer)
         .padding(16).padding(insets)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
 

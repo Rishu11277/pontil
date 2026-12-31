@@ -83,6 +83,18 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
                 _ = try? await view.evaluateJavaScript(PageFixer.standIn(name) + "\n;0", in: frame, contentWorld: .page)
                 _ = try? await view.callAsyncJavaScript("pontil.fileAnswered(id)", arguments: ["id": id], in: frame, contentWorld: WebSetup.world)
             }
+        case "store" where frame.isMainFrame:
+            // The address decides which extension this is, never the page.
+            guard let id = ChromeStore.id(in: tab.url), id == body["id"] as? String, !tab.isPrivate else { return }
+            switch body["event"] as? String {
+            case "button":
+                tab.storeOffer = nil
+                tab.showStore(Browser.shared.extensions.installed.contains { $0.id == id } ? "added" : "add", for: id)
+            case "no-button": tab.storeOffer = id
+            case "click" where Browser.shared.extensions.installed.contains { $0.id == id }: SettingsWindow.show(.extensions)
+            case "click": tab.window?.addFromStore(id)
+            default: break
+            }
         case "pick" where frame.isMainFrame:
             tab.picked(body)
         case "login-focus":

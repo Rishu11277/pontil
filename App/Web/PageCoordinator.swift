@@ -33,7 +33,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         let scheme = url.scheme?.lowercased() ?? ""
-        let internalSchemes: Set<String> = ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension"]
+        let internalSchemes: Set<String> = ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension", "chrome-extension"]
         guard internalSchemes.contains(scheme) else {
             // Only a real click, or the page itself, may ask to open another app. Frames may not.
             if action.sourceFrame.isMainFrame || action.navigationType == .linkActivated { await openExternally(url) }
