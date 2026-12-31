@@ -73,6 +73,7 @@ extension ButtonStyle where Self == PontilButtonStyle {
     static var main: PontilButtonStyle { .init(kind: .main) }
     static var wideMain: PontilButtonStyle { .init(kind: .main, isWide: true) }
     static var standard: PontilButtonStyle { .init(kind: .standard) }
+    static var wideStandard: PontilButtonStyle { .init(kind: .standard, isWide: true) }
     static var careful: PontilButtonStyle { .init(kind: .careful) }
 }
 

@@ -517,7 +517,11 @@ final class WindowModel: NSObject, Identifiable {
         withAnimation(Theme.quick) { library = library == section ? nil : section }
     }
 
-    func toggleAssistant() { withAnimation(Theme.spring) { isAssistantVisible.toggle() } }
+    func toggleAssistant() {
+        // It never works out of sight.
+        if isAssistantVisible { assistant.stop() }
+        withAnimation(Theme.spring) { isAssistantVisible.toggle() }
+    }
 
     func show(peek tab: Tab) {
         peek?.tearDown()

@@ -24,7 +24,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var tintStrength = 0.0
     public var showsFullAddress = false
     public var showsLinkAddresses = true
-    public var hiddenButtons: Set<String> = ["assistant"]
+    public var hiddenButtons: Set<String> = []
     /// Extensions whose buttons stay in view.
     public var pinnedExtensions: Set<String> = []
     public var startShowsOrb = true

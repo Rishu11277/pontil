@@ -47,6 +47,22 @@ struct PageTextIntent: AppIntent {
     }
 }
 
+struct AssistantIntent: AppIntent {
+    nonisolated static let title: LocalizedStringResource = "Ask Pontil to Do Something"
+    nonisolated static let description = IntentDescription("Pontil's assistant searches, reads and clicks for you. It asks in Pontil before anything that sends, buys or deletes.")
+    nonisolated static let supportedModes: IntentModes = .foreground
+
+    @Parameter(title: "Request") var request: String
+
+    @MainActor func perform() async throws -> some IntentResult {
+        let window = Browser.shared.regularWindow ?? Browser.shared.openWindow()
+        if !window.isAssistantVisible { window.toggleAssistant() }
+        window.assistant.mode = .act
+        window.assistant.act(request, in: window)
+        return .result()
+    }
+}
+
 struct PontilShortcuts: AppShortcutsProvider {
     nonisolated static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -58,5 +74,8 @@ struct PontilShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: CurrentPageIntent(), phrases: ["Get the current page from \(.applicationName)"],
             shortTitle: "Current Page", systemImageName: "link")
+        AppShortcut(
+            intent: AssistantIntent(), phrases: ["Ask \(.applicationName) to do something", "Use the \(.applicationName) assistant"],
+            shortTitle: "Assistant", systemImageName: "sparkles")
     }
 }

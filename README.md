@@ -49,7 +49,7 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 **Everyday tools**
 - Reader, passwords with Touch ID, resumable downloads, PDF export, web inspector
 - Extensions from the Chrome Web Store, web extensions made for Safari, or a folder, `.zip` or `.crx`
-- Ask This Page, which answers questions with Apple Intelligence on your Mac
+- An assistant that searches, reads, clicks and fills in forms with Apple Intelligence, on your Mac. It asks before anything that sends, buys or deletes, and never touches passwords or card numbers.
 - Shortcuts actions, a Services menu item and imports from Safari, Chrome, Arc, Brave, Edge and Firefox
 
 <img src="docs/images/more.jpg" alt="Search suggestions, dark mode, split view and settings">
@@ -72,7 +72,7 @@ Every command can be changed under Settings › Shortcuts.
 | Edit address | ⌘L | Next Space | ⌥⌘→ |
 | Reopen closed tab or window | ⇧⌘T | Go to Space | ⌃1 to ⌃9 |
 | Show or hide the sidebar | ⌘S | Reader | ⇧⌘R |
-| Copy link without trackers | ⇧⌘C | Ask This Page | ⇧⌘A |
+| Copy link without trackers | ⇧⌘C | Assistant | ⇧⌘A |
 | Pin page | ⇧⌘D | Picture in Picture | ⌥⌘P |
 | Hide something on a page | ⇧⌘H | Find on page | ⌘F |
 

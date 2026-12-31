@@ -103,7 +103,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .findPrevious: "Find Previous"
         case .reader: "Reader"
         case .pictureInPicture: "Picture in Picture"
-        case .assistant: "Ask This Page"
+        case .assistant: "Assistant"
         case .hideElement: "Hide Something on This Page"
         case .zoomIn: "Zoom In"
         case .zoomOut: "Zoom Out"

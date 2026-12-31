@@ -79,6 +79,15 @@ enum DemoScene {
                 case "start": browser.openWindow()
                 case "private": browser.openWindow(isPrivate: true)
                 case "assistant": window.toggleAssistant()
+                case "approval":
+                    window.toggleAssistant()
+                    window.assistant.messages = [
+                        .init(role: .person, text: "Send Maya the notes from today"), .init(role: .step, text: "Opening mail.example.com", symbol: "arrow.right"),
+                        .init(role: .step, text: "Typing “Notes from today” in Subject", symbol: "keyboard"),
+                    ]
+                    window.assistant.isAnswering = true
+                    window.assistant.isActing = true
+                    window.assistant.approval = .init(question: "Press “Send”?", detail: "This sends the form on mail.example.com.") { _ in }
                 case "hidden": window.toggleSidebar()
                 case "settings": SettingsWindow.show(.appearance)
                 case "account": SettingsWindow.show(.account)

@@ -106,12 +106,12 @@ struct ToolButtons: View {
     @Environment(Browser.self) private var browser
 
     enum Item: String, CaseIterable, Identifiable {
-        case library, assistant, settings, extensions
+        case library, assistant = "helper", settings, extensions
         var id: Self { self }
         var name: String {
             switch self {
             case .library: "Library"
-            case .assistant: "Ask This Page"
+            case .assistant: "Assistant"
             case .settings: "Settings"
             case .extensions: "Extensions"
             }
@@ -137,7 +137,7 @@ struct ToolButtons: View {
                 .buttonStyle(QuietButtonStyle(isActive: window.library != nil && window.library != .downloads)).help(Command.showHistory.hint("History and bookmarks"))
         case .assistant:
             Button(item.name, systemImage: item.symbol) { window.toggleAssistant() }
-                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).disabled(window.currentTab == nil).help(Command.assistant.hint("Ask this page"))
+                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).help(Command.assistant.hint("Assistant"))
         case .settings:
             Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help(Command.settings.hint("Settings"))
         case .extensions:

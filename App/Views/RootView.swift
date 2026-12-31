@@ -17,7 +17,7 @@ struct RootView: View {
         EdgeInsets(
             top: isTop ? Theme.control + Theme.margin * 2 : 0,
             leading: isDocked ? window.sidebarWidth + Theme.margin * 2 : 0, bottom: 0,
-            trailing: window.isAssistantVisible && window.currentTab != nil ? AssistantPanel.width + Theme.margin * 2 : 0)
+            trailing: window.isAssistantVisible ? AssistantPanel.width + Theme.margin * 2 : 0)
     }
 
     var body: some View {
@@ -80,8 +80,15 @@ struct RootView: View {
     }
 
     @ViewBuilder private var overlays: some View {
-        if window.isAssistantVisible, let tab = window.currentTab {
-            AssistantPanel(window: window, tab: tab)
+        if window.assistant.isActing {
+            // The page is in the assistant's hands.
+            RoundedRectangle(cornerRadius: Theme.panelRadius).strokeBorder(.tint, lineWidth: 2)
+                .padding(EdgeInsets(
+                    top: max(insets.top, Theme.margin), leading: max(insets.leading, Theme.margin), bottom: Theme.margin, trailing: max(insets.trailing, Theme.margin)))
+                .allowsHitTesting(false).transition(.opacity).accessibilityHidden(true)
+        }
+        if window.isAssistantVisible {
+            AssistantPanel(window: window, tab: window.currentTab)
                 .padding(.vertical, Theme.margin).padding(.trailing, Theme.margin).padding(.top, insets.top == 0 ? 0 : insets.top - Theme.margin)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .transition(.move(edge: .trailing).combined(with: .opacity))

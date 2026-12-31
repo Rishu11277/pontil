@@ -598,6 +598,45 @@ import WebKit
         }
     }
 
+    @Test func assistantSeesAndUsesPages() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tab = window.open(page("agent.html"), in: .newTab)
+        try await loaded(tab, "Shop")
+        func agent(_ call: String) async throws -> Any? {
+            try await tab.webView?.callAsyncJavaScript(WebSetup.resource("Agent") + "\nreturn pontilAgent.\(call);", contentWorld: WebSetup.world)
+        }
+        let view = try #require(try await agent("look(2000, 48)") as? [String: Any]), items = try #require(view["items"] as? [[String: Any]])
+        func index(_ name: String) throws -> Int { try #require(items.firstIndex { $0["name"] as? String == name }, "\(name)") }
+        func value(_ name: String, _ key: String) throws -> Any? { items[try index(name)][key] }
+        // Hidden words never reach the model.
+        let text = try #require(view["text"] as? String)
+        #expect(text.contains("Glass vase") && !text.contains("SECRET"))
+        #expect(!items.contains { ($0["name"] as? String)?.contains("SECRET") == true })
+        #expect(try value("Place order", "risk") as? String == "submit")
+        #expect(try value("Find products", "isSearch") as? Bool == true)
+        #expect(try value("Card number", "isSecret") as? Bool == true)
+        #expect(try value("Password", "isSecret") as? Bool == true)
+        // A label for machines can't hide what a button says.
+        #expect(items.contains { $0["name"] as? String == "Delete account" })
+        _ = try await agent("click(\(index("More")))")
+        #expect(try await script(tab, "return document.getElementById('more').hidden") as? Bool == false)
+        #expect(try await agent("choose(\(index("Size")), 'large')") as? String == "Large")
+        _ = try await agent("type(\(index("Find products")), 'blue bowl', true)")
+        try await until("the search runs") { tab.url?.query() == "q=blue+bowl" }
+        #expect(try await script(tab, "return typeof pontilAgent") as? String == "undefined")
+    }
+
+    @Test func assistantAsksFirstAndStops() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        var answers: [Bool] = []
+        window.toggleAssistant()
+        window.assistant.approval = .init(question: "Press “Buy”?", detail: "") { answers.append($0) }
+        window.toggleAssistant()
+        #expect(answers == [false] && window.assistant.approval == nil)
+    }
+
     @Test func readsChromePackages() throws {
         let zip = Data([0x50, 0x4B, 3, 4, 9, 9])
         #expect(try ExtensionPackage.archive(from: zip) == zip)
