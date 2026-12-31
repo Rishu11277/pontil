@@ -64,10 +64,10 @@ jobs:
             rm -rf /tmp/pontil-$1; mkdir -p /tmp/pontil-$1
             open -n $APP --env PONTIL_DEMO=/tmp/pontil-$1 --env PONTIL_SCENE=$2 --env PONTIL_SITE=$3
             sleep $4
-            screencapture -x -t jpg shots/$1.jpg
+            for try in 1 2 3; do screencapture -x -t jpg shots/$1.jpg && break; sleep 3; done
             pgrep -x Pontil > /dev/null && echo "$1 ran" || echo "::error::$1 crashed"
             [ "$1" = plain ] && ps -o rss=,%cpu= -p $(pgrep -x Pontil | head -1) | awk '{print "PERF idle " $1/1024 " MB, " $2 "% CPU"}'
-            pkill -x Pontil; sleep 1; pkill -9 -x Pontil || true
+            pkill -x Pontil || true; sleep 1; pkill -9 -x Pontil || true
           }
           for scene in plain article command top split reader library dark blue edge edgetop start private assistant hidden peek space settings general tabs pages blocking privacy passwords pick extensions importing account shortcuts failure welcome controls; do
             shoot $scene $scene $PONTIL_SITE 8
@@ -82,9 +82,9 @@ jobs:
           shoot web-apple web https://www.apple.com/macos/ 13
           # Leaves one window alone for a while, then looks at what it costs.
           mkdir -p /tmp/pontil-idle
-          open -n $APP --env PONTIL_DEMO=/tmp/pontil-idle --env PONTIL_SCENE=plain --env PONTIL_SITE=$PONTIL_SITE; sleep 75
+          open -n $APP --env PONTIL_DEMO=/tmp/pontil-idle --env PONTIL_SCENE=idle --env PONTIL_SITE=$PONTIL_SITE; sleep 90
           PID=$(pgrep -x Pontil | head -1)
-          top -l 3 -s 5 -pid $PID -stats pid,cpu,mem,threads,command | tail -1 | sed 's/^/PERF after 75 s: /'
+          top -l 3 -s 5 -pid $PID -stats pid,cpu,mem,threads,command | tail -1 | sed 's/^/PERF after 90 s: /'
           sample $PID 3 -file /tmp/idle.txt > /dev/null 2>&1 && grep -A 45 "com.apple.main-thread" /tmp/idle.txt | cut -c1-150 | head -45
           pkill -x Pontil || true
           ls ~/Library/Logs/DiagnosticReports/ | grep -i pontil || true

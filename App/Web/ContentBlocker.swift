@@ -183,7 +183,7 @@ final class ContentBlocker {
     }
 
     private func update(isForced: Bool) async {
-        guard settings.blocksAds || isForced else { return }
+        guard settings.blocksAds || isForced, !Demo.skipsLists else { return }
         let wanted = chosen, due = wanted.filter { isForced || isOld($0) || !FileManager.default.fileExists(atPath: file($0).path(percentEncoded: false)) }
         let isCurrent = manifest.engine == Self.engine && manifest.ingredients == ingredients && !manifest.documents.isEmpty
         guard !due.isEmpty || !isCurrent else { return }

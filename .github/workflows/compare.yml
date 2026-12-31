@@ -41,4 +41,4 @@ jobs:
       - name: Visit
         run: |
           mkdir -p /tmp/pontil-compare
-          PONTIL_DEMO=/tmp/pontil-compare PONTIL_SCENE=compare PONTIL_COMPARE="$PWD/compare" timeout 2000 build/Build/Products/Debug/Pontil.app/Contents/MacOS/Pontil 2>/dev/null | grep --line-buffered COMPARE
+          PONTIL_DEMO=/tmp/pontil-compare PONTIL_SCENE=compare PONTIL_COMPARE="$PWD/compare" perl -e 'alarm 2000; exec @ARGV' build/Build/Products/Debug/Pontil.app/Contents/MacOS/Pontil 2>/tmp/errors.log | grep --line-buffered COMPARE || tail -20 /tmp/errors.log

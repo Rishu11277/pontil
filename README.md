@@ -29,11 +29,17 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 - Does sums, and can open from any app with a global shortcut
 - Brave Search by default, with six others to choose from, or add your own
 
-**Privacy**
-- Blocks ads and trackers with EasyList and EasyPrivacy, compiled into WebKit's own rules
-- Prefers encrypted connections, and strips tracking codes from links you copy
-- Private windows that keep nothing
-- No analytics and no telemetry
+**An ad blocker of its own**
+- Follows the same lists as uBlock Origin by default, and understands more than 99% of their filters
+- Repairs pages that refuse to work without ads, hides ads that only their words give away, and stops pop-ups
+- Cookie banners, newsletter pop-ups, chat bubbles and other annoyances are one switch each, off until you want them
+- The shield next to the address shows what was blocked. From there you can hide anything on a page with a click
+- Your own rules, in uBlock Origin's format
+
+**No telemetry**
+- Pontil never reports what you do, how you use it, or that you use it at all
+- Settings › Privacy lists every server that Pontil itself connects to, and a test fails if the code ever adds another
+- Prefers encrypted connections, strips tracking codes from links, and keeps nothing from private windows
 
 **Full sync, end to end encrypted**
 - Spaces, pins, bookmarks, history, open tabs, passwords, extensions, shortcuts and settings
@@ -68,12 +74,14 @@ Every command can be changed under Settings › Shortcuts.
 | Show or hide the sidebar | ⌘S | Reader | ⇧⌘R |
 | Copy link without trackers | ⇧⌘C | Ask This Page | ⇧⌘A |
 | Pin page | ⇧⌘D | Picture in Picture | ⌥⌘P |
+| Hide something on a page | ⇧⌘H | Find on page | ⌘F |
 
 Swipe with two fingers on a page to go back or forward, or over the sidebar to change Space.
 
 ## What it can't do
 
 - **Passkeys from iCloud Keychain and web push notifications.** Apple only allows these for apps it has approved.
+- **Rewrite traffic.** WebKit lets no browser change what a site sends. The few filters that need it, such as `replace=` and `header=`, are left out.
 - **Some Chrome extensions.** WebKit supports most of the extension system, but not all of it.
 - **Sync cookies.** You sign in to each website once per Mac, as in Chrome.
 
@@ -82,7 +90,7 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 | Folder | What's inside |
 |---|---|
 | `App` | The app: windows, tabs, views and web views |
-| `PontilCore` | A Swift package for storage, encryption, sync, search, block lists and imports |
+| `PontilCore` | A Swift package for storage, encryption, sync, search, imports and the filter engine |
 | `server` | The sync server, a Cloudflare Worker with a D1 database |
 | `AppTests` | Tests that drive real windows and pages |
 

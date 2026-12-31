@@ -259,7 +259,7 @@ import WebKit
             localhost##.promo:style(height: 20px !important)
             localhost##+js(set, page.adsBlocked, false)
             127.0.0.1##.ad-in-frame
-            ||127.0.0.1/ad.js$script,redirect=noopjs,domain=localhost
+            ||127.0.0.1:8080/ad.js$script,redirect=noopjs,domain=localhost
             """)
         let tab = window.open(page("blocking.html"), in: .newTab)
         try await loaded(tab, "Blocking")
@@ -282,7 +282,7 @@ import WebKit
     @Test func harmfulPagesStayClosedAndLinksGetCleaned() async throws {
         let window = try await newWindow()
         defer { close(window) }
-        try await use("||127.0.0.1/popup.html$doc\n||127.0.0.1/popup.html$popup\n$removeparam=tracker")
+        try await use("||127.0.0.1:8080/popup.html$doc\n||127.0.0.1:8080/popup.html$popup\n$removeparam=tracker")
         let tab = window.open(page("notes.html").appending(queryItems: [.init(name: "tracker", value: "1"), .init(name: "keep", value: "2")]), in: .newTab)
         try await loaded(tab, "Notes")
         #expect(tab.url?.query() == "keep=2")
