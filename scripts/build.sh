@@ -29,9 +29,10 @@ CODE="$WORK/pontil"
 
 say "Building (one to three minutes)"
 PACKAGE="$WORK/package"
+rm -rf "$PACKAGE/Sources" "$PACKAGE/PontilCore"
 mkdir -p "$PACKAGE/Sources"
-ln -sfn "$CODE/App" "$PACKAGE/Sources/Pontil"
-ln -sfn "$CODE/PontilCore" "$PACKAGE/PontilCore"
+cp -R "$CODE/App" "$PACKAGE/Sources/Pontil"
+cp -R "$CODE/PontilCore" "$PACKAGE/PontilCore"
 cat > "$PACKAGE/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.2
 import PackageDescription
