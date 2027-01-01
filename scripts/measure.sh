@@ -9,6 +9,7 @@ if [ ! -f build/measure/before.json ]; then
 fi
 echo "2 of 3: the new Pontil"
 bash scripts/build.sh
+if ! grep -q "BUILD SUCCEEDED" build/build.log; then date > build/measured; exit 1; fi
 echo "3 of 3: measuring the new Pontil (about two minutes)..."
 sleep 5
 python3 scripts/measure.py after 2>&1 | tee build/measure/after.log
