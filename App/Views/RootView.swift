@@ -28,6 +28,7 @@ struct RootView: View {
         GeometryReader { proxy in
             content.frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
+        .padding(.top, window.titleBarHeight)
         .ignoresSafeArea()
         .tint(window.tint)
         .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }

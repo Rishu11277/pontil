@@ -111,4 +111,16 @@ extension BrowserTests {
         tab.translate()
         try await until("the original is back") { await tab.call("return document.querySelector('h1').textContent") as? String == "Glasbläser" }
     }
+
+    /// A toolbar would cover Pontil's buttons in full screen.
+    @Test func fullScreenHasNoToolbar() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let shown = try #require(window.controller?.window)
+        #expect(shown.toolbar != nil)
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: shown)
+        #expect(shown.toolbar == nil)
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: shown)
+        #expect(shown.toolbar != nil)
+    }
 }

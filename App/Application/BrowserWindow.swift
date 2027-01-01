@@ -18,6 +18,17 @@ class PlainWindow: NSWindow {
         // An empty toolbar gives the window macOS's softest corners. Its items would sit where our own controls do.
         toolbar = NSToolbar()
         toolbarStyle = .unified
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(hideToolbar), name: NSWindow.willEnterFullScreenNotification, object: self)
+        center.addObserver(self, selector: #selector(showToolbar), name: NSWindow.didExitFullScreenNotification, object: self)
+    }
+
+    /// In full screen, macOS keeps even an empty toolbar in view, as a thick bar over Pontil's own buttons.
+    @objc func hideToolbar() { toolbar = nil }
+
+    @objc func showToolbar() {
+        if toolbar == nil { toolbar = NSToolbar() }
+        placeControls()
     }
 
     override func layoutIfNeeded() {
@@ -141,12 +152,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
     func windowDidResize(_ notification: Notification) {
         (window as? BrowserWindow)?.placeControls()
+        makeRoomForTitleBar()
         Browser.shared.scheduleSave()
     }
     func windowDidMove(_ notification: Notification) { Browser.shared.scheduleSave() }
-    func windowDidEnterFullScreen(_ notification: Notification) { model.isFullScreen = true }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        model.isFullScreen = true
+        makeRoomForTitleBar()
+    }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { (window as? BrowserWindow)?.showToolbar() }
     func windowWillExitFullScreen(_ notification: Notification) { model.isFullScreen = false }
-    func windowDidExitFullScreen(_ notification: Notification) { (window as? BrowserWindow)?.placeControls() }
+    func windowDidExitFullScreen(_ notification: Notification) { makeRoomForTitleBar() }
+
+    /// macOS can be set to keep the menu bar in full screen. Then the title bar stays as well, and Pontil goes below it.
+    private func makeRoomForTitleBar() {
+        guard let window else { return }
+        let isKept = window.styleMask.contains(.fullScreen) && UserDefaults.standard.bool(forKey: "AppleMenuBarVisibleInFullscreen")
+        let height = isKept ? max(0, window.frame.height - window.contentLayoutRect.maxY) : 0
+        if model.titleBarHeight != height { model.titleBarHeight = height }
+    }
 
     func windowWillClose(_ notification: Notification) {
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }

@@ -46,6 +46,8 @@ final class WindowModel: NSObject, Identifiable {
     var isSidebarPeeking = false
     var sidebarWidth: CGFloat = 248
     var isFullScreen = false
+    /// How much of the window's top macOS's own title bar covers. Only in full screen, and only if the menu bar stays there.
+    var titleBarHeight: CGFloat = 0
 
     enum CommandBarMode { case newTab, edit }
     /// What is being typed into the address field or the start page's field.
