@@ -18,6 +18,7 @@ TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=http://localho
   xcodebuild test -project Pontil.xcodeproj -scheme Pontil -destination 'platform=macOS,arch=arm64' -derivedDataPath build/xcode \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 90 ${ONLY[@]+"${ONLY[@]}"} > build/test.log 2>&1
 kill $SITE
+cp /tmp/pontil-tests/translation.txt build/ 2> /dev/null
 grep -aE "✘|✔ Test run|error:" build/test.log | sort -u | tail -8
 date > build/tested
 echo "Done."

@@ -17,6 +17,12 @@ extension View {
             .glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.panelRadius)).shadow(color: .black.opacity(0.14), radius: 16, y: 6)
     }
 
+    /// The inside of a popover. macOS only blurs what is behind it, which is hard to read on top of a bright page. The arrow
+    /// gets its color from what reaches beyond the edges.
+    func popoverBody() -> some View {
+        background { Rectangle().fill(Raised().opacity(Theme.glassBody)).padding(-40) }
+    }
+
     func hairline(_ radius: CGFloat) -> some View {
         overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(Theme.line)).allowsHitTesting(false) }
     }

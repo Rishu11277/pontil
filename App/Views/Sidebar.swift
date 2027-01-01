@@ -97,7 +97,7 @@ struct AddressField: View {
                     if !window.isPrivate, !Browser.shared.settings.hiddenButtons.contains(ToolButtons.Item.extensions.rawValue) {
                         Button("Extensions", systemImage: "puzzlepiece.extension") { window.openPanel = .extensions }.help("Extensions")
                             .background(AnchorReader { window.extensionAnchor = $0 })
-                            .popover(isPresented: shows(.extensions), arrowEdge: .bottom) { ExtensionPanel(window: window) }
+                            .popover(isPresented: shows(.extensions), arrowEdge: .bottom) { ExtensionPanel(window: window).popoverBody() }
                     }
                 }
                 .buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, 4)
@@ -141,12 +141,12 @@ struct AddressField: View {
             }
             Button("Page Settings", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
                 .help("Zoom, sharing and more")
-                .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab) }
+                .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab).popoverBody() }
             if tab.url?.isWeb == true {
                 let isBlocking = tab.isBlocking(on: tab.url)
                 Button("Ad Blocking", systemImage: isBlocking ? "shield" : "shield.slash") { window.openPanel = .shield }
                     .help(isBlocking ? "\(tab.blockedCount) blocked on this page" : "Ads and trackers are allowed here")
-                    .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab) }
+                    .popover(isPresented: shows(.shield), arrowEdge: .bottom) { ShieldPanel(window: window, tab: tab).popoverBody() }
             }
         }
     }

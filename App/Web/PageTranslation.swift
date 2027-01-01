@@ -62,12 +62,16 @@ final class PageTranslation {
 
     private func run(on tab: Tab) async {
         if translator == nil {
-            switch await LanguageAvailability().status(from: source, to: target) {
+            switch await Self.availability().status(from: source, to: target) {
             case .installed: break
             case .supported:
                 let isThere = await withCheckedContinuation { waiting in
                     answer = waiting
-                    download = TranslationSession.Configuration(source: source, target: target)
+                    if #available(macOS 26.4, *) {
+                        download = TranslationSession.Configuration(source: source, target: target, preferredStrategy: .lowLatency)
+                    } else {
+                        download = TranslationSession.Configuration(source: source, target: target)
+                    }
                 }
                 guard isThere else {
                     if !Task.isCancelled { state = .offered }
@@ -79,13 +83,16 @@ final class PageTranslation {
         }
         guard let translator, let webView = tab.webView, !Task.isCancelled else { return }
         _ = try? await webView.evaluateJavaScript(WebSetup.resource("Translate") + "\n;0", in: nil, contentWorld: WebSetup.world)
+        // A few sentences first, so that something happens right away.
+        var size = 8
         while !Task.isCancelled {
-            guard let batch = await tab.call("return pontilTranslate.next(30)") as? [[String: Any]], !batch.isEmpty else { break }
+            guard let batch = await tab.call("return pontilTranslate.next(size)", ["size": size]) as? [[String: Any]], !batch.isEmpty else { break }
+            size = 40
             let sentences = batch.map { $0["pieces"] as? [String] ?? [] }
             do {
                 let translated = try await translator.translate(sentences)
                 guard !Task.isCancelled else { return }
-                let list = zip(batch, translated).map { ["id": $0["id"] ?? 0, "pieces": $1] }
+                let list: [[String: Any]] = zip(batch, translated).map { ["id": $0["id"] ?? 0, "whole": $1.whole, "parts": $1.parts] }
                 _ = await tab.call("pontilTranslate.put(list)", ["list": list])
             } catch {
                 if !Task.isCancelled { state = .failed("The translation stopped. \(error.localizedDescription)") }
@@ -97,6 +104,11 @@ final class PageTranslation {
     }
 
     // MARK: Languages
+
+    /// macOS has two translators. A page has hundreds of sentences, and the one that writes best takes seconds for a few.
+    private nonisolated static func availability() -> LanguageAvailability {
+        if #available(macOS 26.4, *) { LanguageAvailability(preferredStrategy: .lowLatency) } else { LanguageAvailability() }
+    }
 
     static func name(_ language: Locale.Language) -> String {
         let code = language.languageCode?.identifier ?? language.minimalIdentifier
@@ -111,12 +123,16 @@ final class PageTranslation {
 
     /// Everything that macOS can translate, by name.
     static func supported() async -> [String] {
-        let all = Set(await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier))
+        let all = Set(await availability().supportedLanguages.map(\.minimalIdentifier))
         return all.sorted { name(.init(identifier: $0)).localizedStandardCompare(name(.init(identifier: $1))) == .orderedAscending }
     }
 
+    static func isInstalled(_ source: Locale.Language, into target: Locale.Language) async -> Bool {
+        await availability().status(from: source, to: target) == .installed
+    }
+
     static func canTranslate(_ source: Locale.Language, into target: Locale.Language) async -> Bool {
-        switch await LanguageAvailability().status(from: source, to: target) {
+        switch await availability().status(from: source, to: target) {
         case .installed, .supported: true
         default: false
         }
@@ -133,58 +149,40 @@ final class PageTranslation {
 
 /// Keeps Apple's session away from the main actor. A page asks for one batch after another, so it is never used twice at once.
 private nonisolated final class Translator: @unchecked Sendable {
+    struct Sentence: Sendable {
+        var whole: String
+        /// What each piece of it means alone. Empty if there is only one.
+        var parts: [String]
+    }
+
     private let session: TranslationSession
+    /// Menus and buttons say the same thing over and over.
+    private var known: [String: String] = [:]
 
-    init(_ source: Locale.Language, _ target: Locale.Language) { session = TranslationSession(installedSource: source, target: target) }
+    init(_ source: Locale.Language, _ target: Locale.Language) {
+        if #available(macOS 26.4, *) {
+            session = TranslationSession(installedSource: source, target: target, preferredStrategy: .lowLatency)
+        } else {
+            session = TranslationSession(installedSource: source, target: target)
+        }
+    }
 
-    /// Each sentence comes in the pieces that the page splits it into, and goes back in as many.
-    @concurrent func translate(_ sentences: [[String]]) async throws -> [[String]] {
-        var requests: [TranslationSession.Request] = []
-        for (index, pieces) in sentences.enumerated() {
-            if pieces.count == 1 {
-                requests.append(.init(sourceText: pieces[0], clientIdentifier: "\(index)"))
-            } else if #available(macOS 26.4, *) {
-                requests.append(.init(sourceText: Self.marked(pieces), clientIdentifier: "\(index)"))
-            } else {
-                for (place, piece) in pieces.enumerated() where piece.contains(where: \.isLetter) { requests.append(.init(sourceText: piece, clientIdentifier: "\(index).\(place)")) }
+    /// Each sentence comes in the pieces that the page splits it into, for example around a link.
+    @concurrent func translate(_ sentences: [[String]]) async throws -> [Sentence] {
+        var new: [String] = [], seen: Set<String> = []
+        for pieces in sentences {
+            for text in [pieces.joined()] + (pieces.count > 1 ? pieces : []) where known[text] == nil && text.contains(where: \.isLetter) && seen.insert(text).inserted { new.append(text) }
+        }
+        if !new.isEmpty {
+            let requests = new.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset)) }
+            for response in try await session.translations(from: requests) {
+                if let index = response.clientIdentifier.flatMap({ Int($0) }), new.indices.contains(index) { known[new[index]] = response.targetText }
             }
         }
-        var result = sentences
-        for response in try await session.translations(from: requests) {
-            let parts = (response.clientIdentifier ?? "").split(separator: ".").compactMap { Int($0) }
-            guard let index = parts.first, result.indices.contains(index) else { continue }
-            if parts.count == 2 {
-                if result[index].indices.contains(parts[1]) { result[index][parts[1]] = Self.spaced(response.targetText, like: sentences[index][parts[1]]) }
-            } else if result[index].count == 1 {
-                result[index] = [response.targetText]
-            } else if #available(macOS 26.4, *), let text = response.attributedTargetText {
-                result[index] = SentencePieces.arrange(Self.pieces(text), count: sentences[index].count)
-            }
+        return sentences.map { pieces in
+            let whole = pieces.joined()
+            return Sentence(whole: known[whole] ?? whole, parts: pieces.count > 1 ? pieces.map { known[$0] ?? $0 } : [])
         }
-        return result
-    }
-
-    /// Links survive a translation, so each piece carries one that says which piece it is.
-    private static func marked(_ pieces: [String]) -> AttributedString {
-        var text = AttributedString()
-        for (place, piece) in pieces.enumerated() {
-            var part = AttributedString(piece)
-            part.link = URL(string: "pontil:\(place)")
-            text.append(part)
-        }
-        return text
-    }
-
-    private static func pieces(_ text: AttributedString) -> [SentencePieces.Piece] {
-        text.runs.map { run in
-            let mark = run.link?.absoluteString ?? ""
-            return .init(mark.hasPrefix("pontil:") ? Int(mark.dropFirst(7)) : nil, String(text[run.range].characters))
-        }
-    }
-
-    /// Pieces that were translated by themselves lose the spaces around them.
-    private static func spaced(_ text: String, like original: String) -> String {
-        (original.first?.isWhitespace == true ? " " : "") + text.trimmingCharacters(in: .whitespacesAndNewlines) + (original.last?.isWhitespace == true ? " " : "")
     }
 }
 

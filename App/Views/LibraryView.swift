@@ -113,13 +113,14 @@ private struct HistoryList: View {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
                         ForEach(days, id: \.day) { group in
                             GroupTitle(Self.name(of: group.day))
-                            ForEach(group.entries) { entry in
+                            ForEach(Self.merged(group.entries), id: \.entry.url) { row in
+                                let entry = row.entry
                                 PageRow(
                                     icon: entry.url, title: entry.title.isEmpty ? entry.url.displayHost : entry.title, detail: entry.url.displayHost,
                                     trailing: entry.lastVisit.formatted(date: .omitted, time: .shortened)
                                 ) { window.open(entry.url, in: $0) } delete: {
-                                    entries?.removeAll { $0.url == entry.url }
-                                    Task { await browser.removeHistory(entry.url) }
+                                    entries?.removeAll { row.addresses.contains($0.url) }
+                                    Task { for address in row.addresses { await browser.removeHistory(address) } }
                                 }
                             }
                         }
@@ -136,6 +137,19 @@ private struct HistoryList: View {
             entries = (found ?? []).sorted { $0.lastVisit > $1.lastVisit }
             reachedEnd = (found?.count ?? 0) < 150
         }
+    }
+
+    /// Some sites change their address with everything the person does there. What looks the same in a row is shown once.
+    private static func merged(_ entries: [HistoryEntry]) -> [(entry: HistoryEntry, addresses: [URL])] {
+        var result: [(entry: HistoryEntry, addresses: [URL])] = []
+        for entry in entries {
+            if let last = result.last, !entry.title.isEmpty, last.entry.title == entry.title, last.entry.url.host() == entry.url.host() {
+                result[result.count - 1].addresses.append(entry.url)
+            } else {
+                result.append((entry, [entry.url]))
+            }
+        }
+        return result
     }
 
     private static func name(of day: Date) -> String {
@@ -214,7 +228,7 @@ private struct ReadingList: View {
             GroupTitle(title)
             ForEach(pages) { page in
                 let hasCopy = browser.copies.ids.contains(page.id)
-                PageRow(icon: page.url, title: page.title, detail: page.url.displayHost, trailing: hasCopy ? "Offline" : "", extras: extras(page, hasCopy)) { target in
+                PageRow(icon: page.url, title: page.title, detail: page.url.displayHost, trailing: hasCopy ? "Saved offline" : "", extras: extras(page, hasCopy)) { target in
                     window.open(page.url, in: target)
                     browser.mark(page, isRead: true)
                 } delete: {

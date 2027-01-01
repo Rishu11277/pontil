@@ -79,9 +79,36 @@ extension BrowserTests {
         let batch = try #require(await tab.call("return pontilTranslate.next(2)") as? [[String: Any]])
         let pieces = try #require(batch.first?["pieces"] as? [String])
         #expect(batch.count == 2 && !pieces.isEmpty)
-        _ = await tab.call("pontilTranslate.put([{ id, pieces }])", ["id": batch[0]["id"] ?? 0, "pieces": pieces.map { _ in "Wort" }])
+        _ = await tab.call("pontilTranslate.put([{ id, whole, parts }])", ["id": batch[0]["id"] ?? 0, "whole": pieces.map { _ in "Wort" }.joined(separator: " "), "parts": pieces.map { _ in "Wort" }])
         #expect(await tab.call("return document.body.innerText.includes('Wort')") as? Bool == true)
         _ = await tab.call("pontilTranslate.turn(false)")
         #expect(await tab.call("return document.body.innerText.includes('Wort')") as? Bool == false)
+    }
+
+    /// Runs only on a Mac that has German already, because downloading a language needs the person.
+    @Test func translatesAPageWithLinks() async throws {
+        let german = Locale.Language(identifier: "de"), english = Locale.Language(identifier: "en")
+        guard await PageTranslation.isInstalled(german, into: english) else { return }
+        let window = try await newWindow()
+        defer { close(window) }
+        browser.settings.translatesInto = "en"
+        let tab = window.open(page("german.html"), in: .newTab)
+        try await loaded(tab, "Glasbläser")
+        try await until("Pontil offers it") { tab.translation?.state == .offered }
+        let began = ContinuousClock.now
+        tab.translate()
+        try await until("the first sentences are there", seconds: 30) { await tab.call("return !document.querySelector('h1').textContent.includes('Glasbläser')") as? Bool == true }
+        let first = ContinuousClock.now - began
+        try await until("the page is translated", seconds: 60) { tab.translation?.state == .done }
+        // Nobody can check the words here, so scripts/test.sh puts them where they can be read.
+        let result = await tab.call("return document.body.innerText") as? String ?? ""
+        let note = "First words after \(first), the whole page after \(ContinuousClock.now - began)\n\n" + result
+        if let folder = Demo.dataFolder { try note.write(to: folder.appending(path: "translation.txt"), atomically: true, encoding: .utf8) }
+        let links = try #require(await tab.call("return [...document.querySelectorAll('a')].map((link) => link.textContent)") as? [String])
+        #expect(links.count == 6 && links.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+        let text = try #require(await tab.call("return document.querySelector('#first').textContent") as? String)
+        #expect(text.localizedCaseInsensitiveContains("glass") && !text.contains("fertigen") && !text.contains("kleine"))
+        tab.translate()
+        try await until("the original is back") { await tab.call("return document.querySelector('h1').textContent") as? String == "Glasbläser" }
     }
 }
