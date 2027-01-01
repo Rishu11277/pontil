@@ -482,6 +482,7 @@ import WebKit
         let window = try await newWindow()
         defer { close(window) }
         func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
+        try await until("the Edit menu is there") { NSApp.mainMenu?.items.contains { $0.title == "Edit" } == true }
         let items = all(try #require(NSApp.mainMenu))
         for command in Command.allCases {
             #expect(items.filter { $0.target is MenuAction && $0.title == command.title }.count == 1, "\(command.title)")

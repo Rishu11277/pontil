@@ -10,6 +10,7 @@ import http.server
 import json
 import os
 import pathlib
+import re
 import shutil
 import statistics
 import subprocess
@@ -185,11 +186,11 @@ class Browser:
             self.script('tell application "Safari"', f"if (count of tabs of window id {window}) > {own} then", f"close (tabs -{own} thru -1 of window id {window})", "else", f"close window id {window}", "end if", "end tell")
         self.script('tell application "Safari"', "repeat with w in (every window)", "try", f'close (every tab of w whose URL starts with "http://localhost:{PORT}/")', "end try", "end repeat", "end tell")
 
-    def open(self, url):
+    def open(self, url, *settings):
         if self.flags:
             return subprocess.Popen([self.executable, *self.flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) if self.pid() else subprocess.run(["open", "-n", "-a", self.app, "--args", *self.flags, url])
         if self.home and not self.pid():
-            return subprocess.run(["open", "-n", "-a", self.app, "--env", f"CFFIXED_USER_HOME={self.home}", url])
+            return subprocess.run(["open", "-n", "-a", self.app, "--env", f"CFFIXED_USER_HOME={self.home}", *(part for setting in settings for part in ("--env", setting)), url])
         subprocess.run(["open", "-a", self.app, url])
 
     def quit(self):
@@ -224,6 +225,38 @@ def are_lists_ready(home):
         return None
 
 
+def openings(browser, label, *settings):
+    """How long it takes until a page is on the screen. Pontil also says in this Mac's log how far it has come by when."""
+    times, began_at, drawn_at = [], [], []
+    for _ in range(OPENINGS):
+        Site.seen.clear()
+        began = time.monotonic()
+        began_at.append(time.time())
+        browser.open(f"http://localhost:{PORT}/start", *settings)
+        drawn = wait_for("/painted", 30)
+        if drawn:
+            times.append(round((drawn - began) * 1000))
+        drawn_at.append(round(((drawn or 0) - began) * 1000))
+        time.sleep(1.5)
+        browser.quit()
+    if label:
+        seconds = int(time.time() - began_at[0]) + 5
+        shown = subprocess.run(["log", "show", "--last", f"{seconds}s", "--style", "compact", "--predicate", 'subsystem == "app.pontil.Pontil" AND category == "opening"'], capture_output=True, text=True)
+        steps = {}
+        for line in shown.stdout.splitlines():
+            found = re.match(r"(\d+-\d+-\d+ \d+:\d+:\d+)\.(\d+) .*\[app\.pontil\.Pontil:opening\] (.+)$", line)
+            if not found:
+                continue
+            moment = time.mktime(time.strptime(found[1], "%Y-%m-%d %H:%M:%S")) + float("0." + found[2])
+            run = max((n for n, start in enumerate(began_at) if start <= moment), default=None)
+            if run is not None:
+                steps.setdefault(found[3], {})[run] = round((moment - began_at[run]) * 1000)
+        text = "".join(f"{step:<22}" + "".join(f"{values.get(run, '-'):>7}" for run in range(OPENINGS)) + "\n" for step, values in steps.items())
+        text += f"{'on the screen':<22}" + "".join(f"{value:>7}" for value in drawn_at) + "\n"
+        (HERE / f"{label}-steps.txt").write_text(text if steps else shown.stdout[:2000] + shown.stderr[:2000] + text)
+    return times
+
+
 def measure(label, browser, keep_details=False):
     print(f"  {browser.name} {browser.version}: opening...", flush=True)
     result = {"name": browser.name, "version": browser.version}
@@ -247,17 +280,14 @@ def measure(label, browser, keep_details=False):
         time.sleep(8)
         browser.quit()
 
-    times = []
-    for _ in range(OPENINGS):
-        Site.seen.clear()
-        began = time.monotonic()
-        browser.open(f"http://localhost:{PORT}/start")
-        drawn = wait_for("/painted", 30)
-        if drawn:
-            times.append(round((drawn - began) * 1000))
-        time.sleep(1.5)
-        browser.quit()
-    result["opens"] = times
+    result["opens"] = openings(browser, label if keep_details else None)
+    if keep_details and label == "after":
+        # The same without WebKit's processes getting ready early, to see whether that is worth it.
+        result["opens without warming up"] = openings(browser, label + "-cold", "PONTIL_COLD=1")
+        print(f"    opens in {statistics.median(result['opens'])} ms, without warming up in {statistics.median(result['opens without warming up'])} ms")
+    if "opening" in sys.argv:
+        result.update(pages=[], processes=[])
+        return result
 
     print("    going through pages...", flush=True)
     Site.seen.clear()

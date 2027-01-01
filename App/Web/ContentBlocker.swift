@@ -91,7 +91,7 @@ final class ContentBlocker {
     // MARK: Life cycle
 
     /// Starts reading what was prepared before, while Pontil still opens its window.
-    func open() { if opening == nil { opening = Task { await readPrepared() } } }
+    func open() { if opening == nil { opening = Task.immediate { await readPrepared() } } }
 
     /// Returns once pages are protected. Newer lists may still be on their way.
     func start() async {
@@ -162,9 +162,13 @@ final class ContentBlocker {
         guard let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) else { return }
         manifest = saved
         guard let store, saved.engine == Self.engine, !saved.documents.isEmpty else { return }
+        // All at once, because WebKit reads them beside everything else that Pontil does.
+        let reading = saved.documents.map { document in
+            Task.immediate { try? await store.contentRuleList(forIdentifier: document.identifier) }
+        }
         var found: [WKContentRuleList] = []
-        for document in saved.documents {
-            guard let list = try? await store.contentRuleList(forIdentifier: document.identifier) else { return }
+        for list in reading {
+            guard let list = await list.value else { return }
             found.append(list)
         }
         guard let stored = try? await SiteFilterStore.open(folder.appending(path: saved.siteFile)) else { return }

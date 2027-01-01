@@ -22,6 +22,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        Opening.mark("first page asks")
         await Browser.shared.prepared()
         guard let url = action.request.url, let window = tab.window else { return (.cancel, preferences) }
         if action.shouldPerformDownload { return (.download, preferences) }
@@ -119,8 +120,12 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         dialogCount = 0
         isSilenced = false
         tab.didCommit()
+        Opening.mark("first page arrives")
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { tab.didFinish() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        tab.didFinish()
+        Opening.mark("first page is done")
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { tab.didCrash() }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {

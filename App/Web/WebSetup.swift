@@ -29,6 +29,14 @@ enum WebSetup {
         return "Version/\(version.majorVersion).\(version.minorVersion) Safari/605.1.15"
     }()
 
+    /// WebKit does its work in processes of its own, which take a moment to start. The first page finds them ready.
+    static func warmUp() {
+        guard ProcessInfo.processInfo.environment["PONTIL_COLD"] == nil else { return }
+        let pool = WKWebViewConfiguration().processPool, start = Selector(("_warmInitialProcess"))
+        if pool.responds(to: start) { pool.perform(start) }
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { _ in }
+    }
+
     static func makeContentController() -> WKUserContentController {
         let controller = WKUserContentController()
         controller.addUserScript(pageScript)

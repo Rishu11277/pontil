@@ -1,6 +1,18 @@
 import AppKit
 import Carbon.HIToolbox
+import OSLog
 import PontilCore
+
+/// Notes in this Mac's own log how far Pontil has come while it opens, for scripts/measure.sh. It never says anything
+/// about pages.
+enum Opening {
+    private static let log = Logger(subsystem: "app.pontil.Pontil", category: "opening")
+    private static var done: Set<String> = []
+
+    static func mark(_ step: String) {
+        if done.insert(step).inserted { log.notice("\(step, privacy: .public)") }
+    }
+}
 
 enum DefaultBrowser {
     static var isPontil: Bool {

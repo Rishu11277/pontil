@@ -47,9 +47,24 @@ enum MainMenu {
     private static var tab: Tab? { window?.currentTab }
     private static func anyWindow() -> WindowModel { window ?? browser.openWindow() }
 
+    /// macOS adds items of its own to the Edit menu. To find out which, it loads all of Writing Tools, and everything else
+    /// waits for that. So Pontil opens with an empty Edit menu and fills it a moment later.
+    static func complete() async {
+        try? await Task.sleep(for: .milliseconds(300))
+        await loadWritingTools()
+        install()
+        Opening.mark("menu")
+    }
+
+    @concurrent private static func loadWritingTools() async {
+        dlopen("/System/Library/PrivateFrameworks/WritingToolsUI.framework/Versions/A/WritingToolsUI", RTLD_LAZY)
+    }
+
     /// Builds the menu bar. Runs again whenever a shortcut changes.
-    static func install() {
+    static func install(isComplete: Bool = true) {
         let bar = NSMenu()
+        // macOS knows the Edit menu by its name, so the empty one has an invisible character in it.
+        let edit = isComplete ? edit : NSMenu(title: "Edit\u{200B}")
         for menu in [application, file, edit, view, history, bookmarks, tabs, windowMenu, help] {
             let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu

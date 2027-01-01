@@ -29,6 +29,8 @@ final class DownloadItem: Identifiable {
     @ObservationIgnored fileprivate var meter = TransferMeter()
     /// What was here already when it went on. WebKit starts counting at zero and then jumps there.
     @ObservationIgnored fileprivate var startedFrom: Int64 = 0
+    /// Counts the tries, so an earlier one that only begins now can't take the place of a later one.
+    @ObservationIgnored fileprivate var attempt = 0
 
     init(source: URL?, name: String, page: URL? = nil, isPrivate: Bool = false, id: UUID = UUID(), startedAt: Date = .now) {
         self.source = source
@@ -294,7 +296,9 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
     func resume(_ item: DownloadItem) {
         guard let data = item.resumeData else { return retry(item) }
         item.state = .running
-        Task { attach(await webView(for: item).resumeDownload(fromResumeData: data), to: item) }
+        item.attempt += 1
+        let attempt = item.attempt
+        webView(for: item).resumeDownload(fromResumeData: data) { [weak self] download in self?.began(download, for: item, attempt) }
     }
 
     func retry(_ item: DownloadItem) {
@@ -304,8 +308,21 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         item.received = 0
         item.expected = 0
         item.state = .running
+        item.attempt += 1
+        let attempt = item.attempt
         startCount += 1
-        Task { attach(await webView(for: item).startDownload(using: URLRequest(url: source)), to: item) }
+        webView(for: item).startDownload(using: URLRequest(url: source)) { [weak self] download in self?.began(download, for: item, attempt) }
+    }
+
+    /// WebKit asks where the file goes right after this. Nobody would answer if the download got its delegate any later,
+    /// and it would never move, so this must not wait for anything.
+    private func began(_ download: WKDownload, for item: DownloadItem, _ attempt: Int) {
+        if item.isActive, item.attempt == attempt {
+            attach(download, to: item)
+        } else {
+            // Cancelled in the moment before it began.
+            download.cancel { _ in }
+        }
     }
 
     /// Any web view with the right cookies can carry on a download, even after its page is gone.

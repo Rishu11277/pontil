@@ -10,6 +10,8 @@ if [ $# = 0 ]; then
   echo "2 of 2: testing real windows. Pontil opens and closes by itself..."
 fi
 ONLY=(); for name in "$@"; do ONLY+=("-only-testing:PontilTests/BrowserTests/$name()"); done
+# What an interrupted run left behind would confuse this one.
+rm -rf /tmp/pontil-tests
 python3 AppTests/serve.py > build/site.log 2>&1 &
 SITE=$!
 TEST_RUNNER_PONTIL_DEMO=/tmp/pontil-tests TEST_RUNNER_PONTIL_SITE=http://localhost:8080 \

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Compares the last released Pontil, the one in this folder, Safari and Chrome: how fast they open, how fast pages load
 # and how much memory five sites take. It takes about eight minutes. Please leave the Mac alone while windows open and
-# close. The older results are used again unless this is called with "all".
+# close. The older results are used again unless this is called with "all". With "opening" it only looks at how fast the
+# new one opens, which takes less than a minute.
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p build/measure; rm -f build/measured
 TEMP=/private/tmp/pontil-measure
@@ -28,7 +29,7 @@ if [ ! -f build/measure/before.json ] && [ -n "$DMG" ]; then
   rm -rf $TEMP/old
 fi
 echo "3 of 3: measuring the new Pontil (about two minutes)..."
-python3 scripts/measure.py after 2>&1 | tee build/measure/after.log
+python3 scripts/measure.py after /Applications/Pontil.app $([ "$1" = opening ] && echo opening) 2>&1 | tee build/measure/after.log
 python3 scripts/measure.py table
 open /Applications/Pontil.app
 date > build/measured

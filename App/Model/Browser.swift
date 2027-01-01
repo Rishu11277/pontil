@@ -79,8 +79,9 @@ final class Browser {
             // Dated in the past, so an account's existing copy always wins over this default.
             try? await database.save(first, kind: .space, id: first.id.uuidString, at: Date(timeIntervalSince1970: 1))
         }
+        Opening.mark("data")
         GlobalShortcut.shared.register(settings.globalShortcut)
-        MainMenu.install()
+        MainMenu.install(isComplete: false)
         applyTheme()
         prepare()
         downloads.restore(from: folder)
@@ -116,7 +117,9 @@ final class Browser {
         let adding = Task { await extensions.loadInstalled() }
         Task {
             await blocking.value
+            Opening.mark("ad blocker")
             await adding.value
+            Opening.mark("extensions")
             finishPreparing()
         }
         Task {

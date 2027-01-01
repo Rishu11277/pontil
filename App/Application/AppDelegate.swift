@@ -18,11 +18,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        MainMenu.install()
         NSApp.servicesProvider = self
+        // macOS is busy with itself for a while now. WebKit and the block lists get ready at the same time.
+        WebSetup.warmUp()
+        browser.blocker.open()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Opening.mark("macOS is done")
         Task {
             await browser.start()
             isReady = true
@@ -31,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             open(pendingURLs)
             pendingURLs = []
             NSApp.activate()
+            Opening.mark("window")
+            await MainMenu.complete()
         }
     }
 

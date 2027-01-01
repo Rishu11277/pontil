@@ -34,6 +34,12 @@ extension BrowserTests {
         defer { try? FileManager.default.removeItem(at: file) }
         #expect(try Data(contentsOf: file) == Data((0..<3_145_728).map { UInt8($0 % 256) }))
 
+        // One that is cancelled before it begins stays cancelled.
+        browser.downloads.retry(item)
+        browser.downloads.cancel(item)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(item.state == .cancelled && browser.downloads.active.isEmpty)
+
         // Cancelling leaves nothing behind.
         browser.downloads.retry(item)
         try await until("it starts again") { item.state == .running && item.received > 0 }

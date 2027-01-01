@@ -363,22 +363,23 @@ final class Tab: NSObject, Identifiable {
     // MARK: Events from the page
 
     func didStart() {
-        failure = nil
+        // Setting a value draws everything that shows it again, even if it stays the same.
+        if failure != nil { failure = nil }
         vault.pageStarted()
-        isReadable = false
+        if isReadable { isReadable = false }
     }
 
     func didCommit() {
         vault.pageChanged()
-        blocked = [:]
-        blockedURLs = []
-        picking = nil
-        capturing = nil
+        if !blocked.isEmpty { blocked = [:] }
+        if !blockedURLs.isEmpty { blockedURLs = [] }
+        if picking != nil { picking = nil }
+        if capturing != nil { capturing = nil }
         dismissTranslation()
-        isSavedCopy = opensSavedCopy
+        if isSavedCopy != opensSavedCopy { isSavedCopy = opensSavedCopy }
         opensSavedCopy = false
         fixer?.didOpenPage()
-        reader = nil
+        if reader != nil { reader = nil }
         if let new = webView?.url { arrive(at: new) }
         if url != closedReader { closedReader = nil }
         allowPopUps(on: url)
@@ -552,7 +553,8 @@ final class Tab: NSObject, Identifiable {
     func applyZoom() {
         guard !isPrivate || webView?.pageZoom == 1 else { return }
         let settings = Browser.shared.settings
-        zoom = CGFloat((isPrivate ? nil : settings.zoomBySite[host]) ?? settings.defaultZoom)
+        let new = CGFloat((isPrivate ? nil : settings.zoomBySite[host]) ?? settings.defaultZoom)
+        if zoom != new { zoom = new }
         if let webView, webView.pageZoom != zoom { webView.pageZoom = zoom }
     }
 
