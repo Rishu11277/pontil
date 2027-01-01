@@ -87,17 +87,21 @@ final class ContentBlocker {
 
     // MARK: Life cycle
 
-    func start() {
+    /// Returns once pages are protected. Newer lists may still be on their way.
+    func start() async {
         own = OwnFilters(settings.ownFilters)
-        run { [self] in
-            if let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) { manifest = saved }
-            if manifest.engine == Self.engine, await load() {
-                status = .ready(filters: manifest.filters, updated: manifest.updated)
-            } else {
-                await useBaseline()
+        await withCheckedContinuation { isProtected in
+            run { [self] in
+                if let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) { manifest = saved }
+                if manifest.engine == Self.engine, await load() {
+                    status = .ready(filters: manifest.filters, updated: manifest.updated)
+                } else {
+                    await useBaseline()
+                }
+                await prepareOwn(isFirst: true)
+                isProtected.resume()
+                await update(isForced: false)
             }
-            await prepareOwn()
-            await update(isForced: false)
         }
     }
 
@@ -166,7 +170,7 @@ final class ContentBlocker {
         status = .basic
     }
 
-    private func prepareOwn() async {
+    private func prepareOwn(isFirst: Bool = false) async {
         let text = settings.ownFilters
         let new = await Self.read(text)
         var found: [WKContentRuleList] = []
@@ -180,7 +184,8 @@ final class ContentBlocker {
         ownLists = found
         ownCount = new.used
         ownProblems = new.skippedLines
-        rulesChanged()
+        // Most people have no rules of their own. Then open pages already have everything.
+        if !isFirst || !found.isEmpty { rulesChanged() }
     }
 
     @concurrent private static func read(_ text: String) async -> OwnFilters { OwnFilters(text) }
@@ -229,6 +234,7 @@ final class ContentBlocker {
                 status = before == .updating ? .failed : before
                 return
             }
+            await Self.returnMemory()
         }
         manifest.updated = .now
         saveManifest()
@@ -236,6 +242,9 @@ final class ContentBlocker {
     }
 
     private func saveManifest() { try? JSONEncoder().encode(manifest).write(to: manifestFile, options: .atomic) }
+
+    /// Preparing the lists takes a lot of memory for a few seconds. This gives it back to macOS at once.
+    @concurrent static func returnMemory() async { malloc_zone_pressure_relief(nil, 0) }
 
     private nonisolated enum Download { case new(tag: String?), same, failed }
 

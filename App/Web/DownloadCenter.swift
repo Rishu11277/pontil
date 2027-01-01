@@ -109,6 +109,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         ticker = Task { [weak self] in
             while let self, !Task.isCancelled, self.tick() { try? await Task.sleep(for: .milliseconds(250)) }
             self?.ticker = nil
+            self?.helper = nil
         }
     }
 

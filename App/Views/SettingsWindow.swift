@@ -409,7 +409,7 @@ private struct TabSettings: View {
                 SwitchRow("Close the window with its last tab", isOn: $browser.settings.closesWindowWithLastTab)
             }
             Section("Memory") {
-                SettingRow("Put unused tabs to sleep", "A sleeping tab uses no memory and reopens where you left it") {
+                SettingRow("Put unused tabs to sleep", "A sleeping tab uses no memory and reopens where you left it. When more than \(TabSleep.recent) are awake, the oldest sleep after 5 minutes.") {
                     Choice("Put unused tabs to sleep", $browser.settings.sleepAfterMinutes, [5: "After 5 minutes", 15: "After 15 minutes", 30: "After 30 minutes", 60: "After 1 hour", 240: "After 4 hours", 0: "When memory runs low"])
                 }
                 SettingRow("Sleep now", "Every tab except the one you're using") {

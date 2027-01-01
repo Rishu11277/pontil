@@ -39,6 +39,8 @@ final class Browser {
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
     @ObservationIgnored private var isApplyingSync = false
     @ObservationIgnored private var bookmarkedURLs: Set<URL> = []
+    @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var waitingPages: [CheckedContinuation<Void, Never>] = []
 
     private init() {
         folder = Demo.dataFolder ?? URL.applicationSupportDirectory.appending(path: "Pontil", directoryHint: .isDirectory)
@@ -75,11 +77,13 @@ final class Browser {
         GlobalShortcut.shared.register(settings.globalShortcut)
         MainMenu.install()
         applyTheme()
-        await extensions.loadInstalled()
+        prepare()
         downloads.restore(from: folder)
         restoreSession()
-        blocker.start()
-        sync.start { [weak self] kinds in await self?.applySync(kinds) }
+        sync.start { [weak self] kinds in
+            await self?.prepared()
+            await self?.applySync(kinds)
+        }
         sweepTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60), tolerance: .seconds(20))
@@ -99,6 +103,33 @@ final class Browser {
             alert.informativeText = "You can browse, but nothing will be remembered after you quit. The data is in \(folder.path(percentEncoded: false))."
             alert.runModal()
         }
+    }
+
+    /// Ad blocking and extensions get ready while the window is already there.
+    private func prepare() {
+        let blocking = Task { await blocker.start() }
+        let adding = Task { await extensions.loadInstalled() }
+        Task {
+            await blocking.value
+            await adding.value
+            finishPreparing()
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            finishPreparing()
+        }
+    }
+
+    private func finishPreparing() {
+        isPrepared = true
+        let pages = waitingPages
+        waitingPages = []
+        for page in pages { page.resume() }
+    }
+
+    /// The first pages wait for ad blocking and extensions, but only for a moment.
+    func prepared() async {
+        if !isPrepared { await withCheckedContinuation { waitingPages.append($0) } }
     }
 
     private func applyTheme() {
@@ -252,13 +283,17 @@ final class Browser {
             Task { await checkForUpdates() }
         }
         guard isUrgent || settings.sleepAfterMinutes > 0 else { return }
-        let limit = isUrgent ? 20 : Double(settings.sleepAfterMinutes) * 60
+        var hidden: [Tab] = []
         for window in windows {
             let visible = Set(window.visibleTabs.map(\.id))
-            for tab in window.tabs where !visible.contains(tab.id) && tab.canSleep && -tab.lastActive.timeIntervalSinceNow > limit {
-                Task { await tab.sleepIfSafe() }
-            }
+            hidden += window.tabs.filter { !visible.contains($0.id) && $0.canSleep }
         }
+        let idle = hidden.map { -$0.lastActive.timeIntervalSinceNow }
+        for index in TabSleep.due(idle, after: settings.sleepAfterMinutes, isUrgent: isUrgent) {
+            let tab = hidden[index]
+            Task { await tab.sleepIfSafe() }
+        }
+        if isUrgent { Task { await ContentBlocker.returnMemory() } }
     }
 
     // MARK: Data

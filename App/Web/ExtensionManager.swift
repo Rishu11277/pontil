@@ -51,10 +51,11 @@ final class ExtensionManager: NSObject {
     private func unpacked(_ id: String) -> URL { folder.appending(path: id, directoryHint: .isDirectory) }
 
     func loadInstalled() async {
-        for info in (try? await database.load(.extensionInfo, as: ExtensionInfo.self)) ?? [] {
-            await load(info)
-        }
-        sort()
+        let wanted = (try? await database.load(.extensionInfo, as: ExtensionInfo.self)) ?? []
+        // Looking through all apps takes a moment, so it happens once.
+        let safari = wanted.contains { $0.safariID != nil } ? Task { await SafariExtension.find() } : nil
+        let jobs = wanted.map { info in Task { await load(info, isStarting: true, among: safari) } }
+        for job in jobs { await job.value }
     }
 
     /// Another Mac added, removed or switched an extension.
@@ -68,16 +69,16 @@ final class ExtensionManager: NSObject {
                 await load(info)
             }
         }
-        sort()
     }
 
     private func sort() { installed.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
 
-    private func load(_ info: ExtensionInfo) async {
+    private func load(_ info: ExtensionInfo, isStarting: Bool = false, among known: Task<[SafariExtension], Never>? = nil) async {
         let item: WKWebExtension
         if let id = info.safariID {
             // The app that brings it may be missing on this Mac.
-            guard let source = await SafariExtension.find().first(where: { $0.id == id }), let bundle = Bundle(url: source.url),
+            let search = known ?? Task { await SafariExtension.find() }
+            guard let source = await search.value.first(where: { $0.id == id }), let bundle = Bundle(url: source.url),
                 let found = try? await WKWebExtension(appExtensionBundle: bundle)
             else { return }
             item = found
@@ -87,7 +88,8 @@ final class ExtensionManager: NSObject {
         }
         // Another round of syncing may have loaded it meanwhile.
         guard !installed.contains(where: { $0.id == info.id }) else { return }
-        start(item, info)
+        start(item, info, isStarting: isStarting)
+        sort()
     }
 
     /// The unpacked files of an extension, from this Mac, another Mac or the store.
@@ -114,7 +116,7 @@ final class ExtensionManager: NSObject {
         }
     }
 
-    private func start(_ item: WKWebExtension, _ info: ExtensionInfo) {
+    private func start(_ item: WKWebExtension, _ info: ExtensionInfo, isStarting: Bool) {
         let context = WKWebExtensionContext(for: item)
         context.uniqueIdentifier = info.chromeID ?? info.firefoxID ?? info.id
         // A lasting address, so what an extension's own pages store is still there the next time.
@@ -126,7 +128,8 @@ final class ExtensionManager: NSObject {
         installed.append(Installed(info: info, context: context, isEnabled: info.isEnabled))
         guard info.isEnabled else { return }
         try? controller.load(context)
-        if item.hasBackgroundContent { context.loadBackgroundContent { _ in } }
+        // When Pontil opens, WebKit wakes an extension as soon as it has something to do. Until then it costs no memory.
+        if item.hasBackgroundContent, !isStarting { context.loadBackgroundContent { _ in } }
     }
 
     // MARK: Adding
@@ -163,7 +166,6 @@ final class ExtensionManager: NSObject {
         if let old = installed.first(where: { $0.id == info.id }) { unload(old) }
         try await database.save(info, kind: .extensionInfo, id: info.id)
         await load(info)
-        sort()
         changed()
     }
 
@@ -204,7 +206,6 @@ final class ExtensionManager: NSObject {
         // Saved last, so another Mac learns about the extension once its parts are on the way.
         try await database.save(info, kind: .extensionInfo, id: id)
         await load(info)
-        sort()
         changed()
     }
 

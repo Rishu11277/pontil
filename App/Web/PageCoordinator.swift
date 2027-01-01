@@ -22,6 +22,7 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        await Browser.shared.prepared()
         guard let url = action.request.url, let window = tab.window else { return (.cancel, preferences) }
         if action.shouldPerformDownload { return (.download, preferences) }
         let settings = Browser.shared.settings
