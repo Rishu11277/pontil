@@ -51,11 +51,11 @@ extension LinkRule {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard labels.allSatisfy({ label in !label.isEmpty && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" } }) else { return nil }
         // Links spell names such as münchen.de in plain letters.
-        return host.allSatisfy(\.isASCII) ? host : URL(string: "https://\(host)")?.host()?.lowercased()
+        return Punycode.host(host)
     }
 
     public func matches(_ url: URL) -> Bool {
-        guard url.isWeb, let target = Self.read(pattern), var host = url.host()?.lowercased(), !host.isEmpty else { return false }
+        guard url.isWeb, let target = Self.read(pattern), var host = url.host().map(Punycode.host), !host.isEmpty else { return false }
         if host.hasSuffix(".") { host.removeLast() }
         if !target.host.isEmpty, host != target.host {
             // A name on the local network, such as `wiki`, is also an ending that anyone can register under.
@@ -93,7 +93,7 @@ extension LinkRule {
         return rest.hasSuffix(last)
     }
 
-    /// The shortest way to write the same rule, such as `github.com` for `https://GitHub.com*`. Nil if there is no site in it.
+    /// The shortest way to write the same rule, such as `github.com` for `https://github.com*`. Nil if there is no site in it.
     public static func normalized(_ text: String) -> String? {
         guard let target = read(text) else { return nil }
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)

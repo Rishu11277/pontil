@@ -13,7 +13,11 @@
   const fieldsIn = (scope) => [...scope.querySelectorAll("input, select, textarea")].filter((node) => isOpen(node) && isVisible(node));
   const typeOf = (node) => (node instanceof HTMLInputElement ? node.type : node instanceof HTMLSelectElement ? "select" : "textarea");
   const isText = (node) => ["text", "email", "tel", "url", "number", "month", "password", "select", "textarea"].includes(typeOf(node));
-  const labelOf = (node) => clean(node.labels?.[0]?.innerText ?? "").slice(0, 80);
+  // A label can wrap its menu. Then its text includes every choice, which says nothing about the field.
+  const labelOf = (node) => {
+    const label = node.labels?.[0], text = label?.innerText ?? "";
+    return clean(label?.contains(node) && node instanceof HTMLSelectElement ? text.replace(node.innerText, " ") : text).slice(0, 80);
+  };
   const wordsOf = (node) => [node.name, node.id, node.getAttribute("aria-label"), node.placeholder, node.dataset?.testid, labelOf(node)].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.[\]]+/g, " ").toLowerCase();
 
   const known = new Set([

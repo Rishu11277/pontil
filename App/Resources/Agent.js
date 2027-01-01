@@ -17,6 +17,8 @@ globalThis.pontilAgent ??= (() => {
     return !top || top === node || node.contains(top) || top.contains(node) || Boolean(node.labels && [...node.labels].some((label) => label.contains(top)));
   };
 
+  // A label can wrap its menu. Then its text includes every choice, which is no part of the name.
+  const labelText = (node, label) => (label.contains(node) && node instanceof HTMLSelectElement ? label.innerText.replace(node.innerText, " ") : label.innerText);
   const nameOf = (node) => {
     const by = node.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ");
     const isButton = node instanceof HTMLInputElement && ["submit", "button", "reset", "image"].includes(node.type);
@@ -24,7 +26,7 @@ globalThis.pontilAgent ??= (() => {
     const heading = node instanceof HTMLAnchorElement ? node.querySelector("h1, h2, h3, h4, .title") : null;
     const seen = isField(node) || isButton || node instanceof HTMLSelectElement ? "" : clean(heading?.innerText) || clean(node.innerText, kindOf(node) === "row" ? 130 : 70);
     if (seen.length > 1) return seen;
-    return clean(node.getAttribute("aria-label")) || clean(by) || clean([...(node.labels ?? [])].map((label) => label.innerText).join(" "))
+    return clean(node.getAttribute("aria-label")) || clean(by) || clean([...(node.labels ?? [])].map((label) => labelText(node, label)).join(" "))
       || (isButton ? clean(node.value || node.alt) : "") || clean(node.placeholder) || (isField(node) ? "" : clean(node.innerText)) || clean(node.title)
       || clean(node.querySelector?.("img[alt], svg title")?.alt || node.querySelector?.("svg title")?.textContent) || clean(node.name || node.id, 30);
   };

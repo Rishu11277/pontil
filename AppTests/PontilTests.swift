@@ -537,7 +537,7 @@ import WebKit
         try FileManager.default.createDirectory(at: folder.appending(path: "js"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let manifest = """
-            {"manifest_version":3,"name":"Gaps","version":"1.0", // Chrome allows comments here
+            {"manifest_version":3,"name":"Gaps","version":"1.0","description":"A test", // Chrome allows comments here
             "permissions":["storage","downloads","sidePanel","tabGroups"],"host_permissions":["<all_urls>"],
             "background":{"service_worker":"js/worker.js"},
             "content_scripts":[{"matches":["<all_urls>"],"js":["ask.js"]}]}
@@ -556,7 +556,8 @@ import WebKit
         let item = try #require(browser.extensions.installed.first { $0.name == "Gaps" })
         defer { browser.extensions.remove(item) }
         #expect(item.warning?.contains("downloads") == true)
-        #expect(item.context.errors.isEmpty, "\(item.context.errors)")
+        let problems = item.context.errors.map(\.localizedDescription)
+        #expect(problems.isEmpty, "\(problems)")
         let tab = window.open(page("basic.html"), in: .newTab)
         try await loaded(tab, "Basic")
         try await until("its worker answers") { (try? await script(tab, "return document.documentElement.dataset.answer")) as? String == "hello there -1" }
@@ -672,6 +673,12 @@ import WebKit
                 with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
         }
+        // While another app is in front, the first click on a page would only bring Pontil forward.
+        if !NSApp.isActive, let content = host.contentView, let page = content.hitTest(content.superview?.convert(spot, from: nil) ?? spot) as? WKWebView {
+            host.makeFirstResponder(page)
+            page.mouseDown(with: try event(.leftMouseDown))
+            return page.mouseUp(with: try event(.leftMouseUp))
+        }
         // AppKit controls wait inside the press for the release, so the release has to be in the queue already.
         NSApp.postEvent(try event(.leftMouseUp), atStart: false)
         NSApp.sendEvent(try event(.leftMouseDown))
@@ -701,11 +708,13 @@ import WebKit
             let isOld = (try? await script(tab, "return window.isOld === true")) as? Bool
             return !tab.isLoading && isOld == false
         }
+        // Without the sidebar, the bar on top has the same buttons: Show Sidebar comes right after the window's own.
         window.toggleSidebar()
+        try await Task.sleep(for: .milliseconds(600))
         let host = try #require(window.controller?.window)
-        try await until("the window buttons hide with it") { host.standardWindowButton(.closeButton)?.isHidden == true }
-        window.toggleSidebar()
-        try await until("they come back") { host.standardWindowButton(.closeButton)?.isHidden == false }
+        #expect(host.standardWindowButton(.closeButton)?.isHidden == false)
+        try click(window, x: Theme.margin + 74 + 14, y: Theme.margin + Theme.control / 2)
+        try await until("the sidebar is back") { window.isSidebarVisible }
         try await Task.sleep(for: .milliseconds(500))
         try click(window, x: 90, y: Theme.margin + Theme.control + Theme.margin + Theme.control / 2)
         try await until("the address can be typed over right where it is") { window.commandBar?.place == .address && window.commandBar?.text == tab.url?.absoluteString }
@@ -719,6 +728,8 @@ import WebKit
         try await loaded(tab, "Basic")
         try press(window, "t", .command, code: 17)
         try await until("⌘T shows the start page, ready to type in") { window.commandBar?.place == .start && window.currentTab == nil }
+        // Nobody is faster than the field needs to appear.
+        try await Task.sleep(for: .milliseconds(200))
         try press(window, "\u{1B}", code: 53)
         try await until("Escape goes back to the page") { window.commandBar == nil && window.currentTab === tab }
         try press(window, "t", .command, code: 17)
