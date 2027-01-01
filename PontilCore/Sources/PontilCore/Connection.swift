@@ -23,6 +23,12 @@ public struct Connection: Identifiable, Sendable {
             id: "assistant", name: "Assistant", reason: "Only when you ask it something that needs the web. It searches with your search engine and may read up to three of the results.",
             servers: ["Your search engine", "The pages it reads"]),
         .init(
+            id: "models", name: "Other models", reason: "Only if you choose one instead of Apple's. What you ask and the pages the assistant works with then go to that provider, and to nobody else.",
+            servers: ["api.openai.com", "auth.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.mistral.ai", "openrouter.ai", "Any address you enter"]),
+        .init(
+            id: "harnesses", name: "Claude Code and Codex", reason: "Only when you click Install. Downloads the program of Anthropic or OpenAI, which then talks to its own maker.",
+            servers: ["registry.npmjs.org"]),
+        .init(
             id: "extensions", name: "Extension stores", reason: "Downloads extensions you add from Chrome's and Firefox's stores, and asks once a day for newer versions of them.",
             servers: ["addons.mozilla.org", "clients2.google.com", "clients2.googleusercontent.com"]),
         .init(

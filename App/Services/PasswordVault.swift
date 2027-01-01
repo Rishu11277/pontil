@@ -307,6 +307,18 @@ final class PasswordVault {
         return await full(login)
     }
 
+    /// The logins for a site, so that the person can choose one for the assistant.
+    func logins(for site: LoginSite) async -> [SavedLogin] {
+        guard await loadIfThereIsAnything() else { return [] }
+        return logins.filter { site.accepts($0.host) }
+    }
+
+    /// The assistant can't touch the sensor, so this asks every single time, whatever the settings say.
+    func openForAssistant(_ login: SavedLogin) async -> Login? {
+        guard await unlock("let the assistant sign in to \(login.host)", isFresh: true) else { return nil }
+        return await full(login)
+    }
+
     /// The passkeys that answer a site's question.
     func passkeys(for site: String, among allowed: [String]?) async -> [SavedPasskey] {
         guard await loadIfThereIsAnything() else { return [] }

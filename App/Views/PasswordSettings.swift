@@ -728,12 +728,14 @@ private struct VaultEditor: View {
 }
 
 /// The frame of every editor: a title, the fields, and what is still missing next to the buttons.
-private struct EditorSheet<Content: View>: View {
+struct EditorSheet<Content: View>: View {
     let symbol: String
     let color: Color
     let title: String
     let problem: String?
     let isReady: Bool
+    /// What to say if saving doesn't work.
+    var failure = "Pontil couldn't save this. Try again."
     let save: @MainActor () async -> Bool
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
@@ -749,7 +751,7 @@ private struct EditorSheet<Content: View>: View {
             ScrollView { Groups { content }.padding(4) }
                 .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 440).fixedSize(horizontal: false, vertical: true).padding(-4)
             HStack(spacing: Theme.margin) {
-                if let text = hasFailed ? "Pontil couldn't save this. Try again." : problem {
+                if let text = hasFailed ? failure : problem {
                     Text(text).font(Theme.small).foregroundStyle(Careful()).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 16)
@@ -761,7 +763,7 @@ private struct EditorSheet<Content: View>: View {
     }
 
     private func run() {
-        isSaving = true
+        (isSaving, hasFailed) = (true, false)
         Task {
             if await save() { dismiss() } else { hasFailed = true }
             isSaving = false
@@ -770,7 +772,7 @@ private struct EditorSheet<Content: View>: View {
 }
 
 /// One line of an editor.
-private struct FieldRow: View {
+struct FieldRow: View {
     let title: String
     let prompt: String
     @Binding var text: String

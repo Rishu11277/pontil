@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Upload</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>Send a file</h1>
+<button id="pick" onclick="document.getElementById('hidden').click()">Attach files</button>
+<input id="hidden" type="file" multiple hidden>
+<p id="names"></p>
+<script>
+  document.getElementById("hidden").addEventListener("change", (event) => {
+    document.getElementById("names").textContent = [...event.target.files].map((file) => `${file.name} ${file.size}`).join(", ");
+  });
+</script>
+</body>
+</html>

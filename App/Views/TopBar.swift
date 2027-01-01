@@ -18,7 +18,11 @@ struct TopBar: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 4) {
                         ForEach(browser.pins(in: window.spaceID)) { pin in TopPin(window: window, pin: pin) }
-                        ForEach(window.spaceTabs) { tab in TopTab(window: window, tab: tab) }
+                        ForEach(window.spaceTabs) { tab in
+                            let group = window.group(tab.groupID)
+                            if let group, window.tabs(in: group).first === tab { GroupChip(window: window, group: group) }
+                            if group?.isFolded != true || tab === window.currentTab { TopTab(window: window, tab: tab, tint: group?.tint.color) }
+                        }
                         Button("New Tab", systemImage: "plus") { window.newTab() }.help(Command.newTab.hint("New tab"))
                     }
                 }
@@ -106,6 +110,8 @@ private struct TopPin: View {
 private struct TopTab: View {
     let window: WindowModel
     let tab: Tab
+    /// The color of its group.
+    var tint: Color?
     @State private var isHovered = false
 
     var body: some View {
@@ -121,6 +127,7 @@ private struct TopTab: View {
         }
         .padding(.leading, Theme.inset).padding(.trailing, 6).frame(minWidth: 90, idealWidth: 176, maxWidth: 200).frame(height: Theme.control)
         .rowBackground(isChosen: isCurrent, isHovered: isHovered, rest: isVisible ? Theme.rest : 0)
+        .overlay(alignment: .bottom) { if let tint { Capsule().fill(tint).frame(height: 2).padding(.horizontal, Theme.inset) } }
         .contentShape(.rect).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onHover { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }

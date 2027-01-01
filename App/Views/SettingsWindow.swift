@@ -4,7 +4,7 @@ import PontilCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, tabs, pages, sites, blocking, privacy, passwords, account, shortcuts, extensions, importing
+    case general, appearance, tabs, pages, sites, blocking, privacy, passwords, assistant, account, shortcuts, extensions, importing
     var id: Self { self }
 
     var title: String {
@@ -17,6 +17,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .blocking: "Ad Blocking"
         case .privacy: "Privacy"
         case .passwords: "Passwords"
+        case .assistant: "Assistant"
         case .account: "Account and Sync"
         case .shortcuts: "Shortcuts"
         case .extensions: "Extensions"
@@ -33,6 +34,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .blocking: "shield"
         case .privacy: "hand.raised"
         case .passwords: "key"
+        case .assistant: "sparkles"
         case .account: "arrow.triangle.2.circlepath"
         case .shortcuts: "keyboard"
         case .extensions: "puzzlepiece.extension"
@@ -50,6 +52,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .blocking: Palette.ember
         case .privacy: Palette.blue
         case .passwords: Palette.amber
+        case .assistant: Palette.sky
         case .account: Palette.green
         case .shortcuts: Palette.indigo
         case .extensions: Palette.purple
@@ -66,6 +69,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .blocking: "Ads, trackers, and anything else in your way"
         case .privacy: "Connections, history and your data"
         case .passwords: "Passwords, passkeys, cards, addresses and notes"
+        case .assistant: "Who answers, and how to reach them"
         case .account: "The same browser on every Mac"
         case .shortcuts: "Keys and trackpad gestures"
         case .extensions: "Add and manage extensions"
@@ -83,6 +87,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .blocking: "ads ad blocker adblock trackers block lists filters annoyances cookie banners newsletter chat social buttons rules own import export undo hide element allow sites ublock easylist youtube"
         case .privacy: "telemetry connections servers tracking https secure fraud phishing pop-ups popups clean links history clear data cookies cache quit location camera activity memory processes"
         case .passwords: "passwords passkeys logins sign in save fill autofill csv import export touch id cards credit debit payment addresses notes one-time codes two-factor authenticator 2fa totp generator weak reused leaks never saved"
+        case .assistant: "assistant ai agent apple intelligence model chatgpt openai claude code anthropic codex mistral gemini google openrouter ollama lm studio api key base url login provider"
         case .account: "account sync sign in recovery key username encryption macs devices server"
         case .shortcuts: "keyboard shortcuts keys gestures swipe pinch trackpad"
         case .extensions: "extensions add-ons plugins crx zip xpi chrome web store firefox mozilla safari app store"
@@ -209,6 +214,7 @@ struct SettingsRoot: View {
         case .blocking: BlockingSettings()
         case .privacy: PrivacySettings()
         case .passwords: PasswordSettings()
+        case .assistant: AssistantSettings()
         case .account: AccountSettings()
         case .shortcuts: ShortcutSettings()
         case .extensions: ExtensionSettings()

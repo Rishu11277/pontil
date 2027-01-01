@@ -3,6 +3,7 @@ globalThis.pontilAgent ??= (() => {
   "use strict";
   let nodes = [];
   const clean = (text, limit = 70) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+  const isChooser = (node) => node instanceof HTMLInputElement && node.type === "file";
   const kinds = "a[href], button, input, textarea, select, summary, [contenteditable=''], [contenteditable=true], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option], [role=combobox], [role=searchbox], [role=textbox], [role=row], [role=treeitem], [role=listitem][tabindex]";
 
   const isShown = (node) => {
@@ -52,6 +53,7 @@ globalThis.pontilAgent ??= (() => {
   const kindOf = (node) => {
     const role = node.getAttribute("role");
     if (node instanceof HTMLSelectElement) return "menu";
+    if (isChooser(node)) return "file";
     if (isField(node)) return "field";
     if (node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type)) return node.type;
     if (["checkbox", "radio", "switch", "tab", "option"].includes(role)) return role;
@@ -103,6 +105,42 @@ globalThis.pontilAgent ??= (() => {
     setTimeout(() => { [node.style.outline, node.style.outlineOffset] = before; }, 900);
   };
 
+  const fill = (node, text) => {
+    const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(node, text);
+    node.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  const focused = () => {
+    let node = document.activeElement;
+    while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
+    return node && node !== document.body ? node : null;
+  };
+
+  const keys = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Backspace: 8, Space: 32 };
+  const strike = (node, name) => {
+    const options = { key: name === "Space" ? " " : name, code: name, keyCode: keys[name], which: keys[name], bubbles: true, cancelable: true, composed: true };
+    const goesOn = node.dispatchEvent(new KeyboardEvent("keydown", options));
+    if (goesOn && (name === "Enter" || name === "Space")) node.dispatchEvent(new KeyboardEvent("keypress", options));
+    node.dispatchEvent(new KeyboardEvent("keyup", options));
+    return goesOn;
+  };
+  const enter = (node) => { if (strike(node, "Enter") && node instanceof HTMLInputElement) node.form?.requestSubmit(); };
+
+  // Files that are already here, for pages that don't open a chooser.
+  const bundle = (files) => {
+    const transfer = new DataTransfer();
+    for (const { name, type, data } of files) {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      transfer.items.add(new File([bytes], name, { type }));
+    }
+    return transfer;
+  };
+
+  // What was covered for a picture, and how it looked before.
+  let covered = [];
+
   const press = (node) => {
     // Without a click from a person, a new window would be blocked.
     const link = node.closest("a[target]");
@@ -150,7 +188,8 @@ globalThis.pontilAgent ??= (() => {
       return { text: (text.length > 400 ? text : document.body?.innerText ?? "").trim().slice(0, limit), isReady: document.readyState !== "loading" };
     },
 
-    look(limit, most) {
+    // `files` also lists the fields for files, which pages mostly hide behind a button of their own.
+    look(limit, most, files = false) {
       const dialog = [...document.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]")].filter((node) => node.getBoundingClientRect().height > 40 && getComputedStyle(node).visibility !== "hidden").pop();
       const root = dialog ?? document.body ?? document.documentElement;
       const seen = new Set();
@@ -162,16 +201,18 @@ globalThis.pontilAgent ??= (() => {
       const found = all(root).filter((node) => !/^(skip to|back to top)|\blogo\b/i.test(nameOf(node))), aside = found.filter(isAside);
       for (const node of [...found.filter((node) => !isAside(node)), ...aside]) {
         if (items.length >= most) break;
-        if (node.disabled || node.getAttribute("aria-disabled") === "true" || node.type === "hidden" || node.type === "file" || !isShown(node) || !canRead(node)) continue;
-        const kind = kindOf(node), name = nameOf(node), href = node instanceof HTMLAnchorElement ? node.href : "";
+        if (node.disabled || node.getAttribute("aria-disabled") === "true" || node.type === "hidden") continue;
+        if (isChooser(node) ? !files : !isShown(node) || !canRead(node)) continue;
+        const kind = kindOf(node), name = nameOf(node) || (kind === "file" ? "File" : ""), href = node instanceof HTMLAnchorElement ? node.href : "";
         const key = `${kind}|${name}|${href}`;
         if (!name || (kind === "link" && seen.has(key))) continue;
         seen.add(key);
         const isSecret = node.type === "password" || /^(cc-|one-time-code|current-password|new-password)/.test(node.autocomplete ?? "");
-        const value = isSecret ? "" : kind === "menu" ? clean(node.selectedOptions[0]?.text, 40) : kind === "field" ? clean(node.value ?? node.innerText, 60) : ["checkbox", "radio", "switch"].includes(kind) ? (node.checked || node.getAttribute("aria-checked") === "true" ? "on" : "off") : "";
+        const value = isSecret ? "" : kind === "menu" ? clean(node.selectedOptions[0]?.text, 40) : kind === "field" ? clean(node.value ?? node.innerText, 60) : kind === "file" ? clean([...node.files].map((file) => file.name).join(", "), 90) : ["checkbox", "radio", "switch"].includes(kind) ? (node.checked || node.getAttribute("aria-checked") === "true" ? "on" : "off") : "";
         const choices = kind === "menu" ? [...node.options].slice(0, 12).map((option) => clean(option.text, 24)) : [];
         nodes.push(node);
-        items.push({ kind, name, value, href, choices, risk: riskOf(node), isSecret, isSearch: kind === "field" && isSearch(node) });
+        items.push({ kind, name, value, href, choices, risk: riskOf(node), isSecret, isSearch: kind === "field" && isSearch(node),
+          type: node instanceof HTMLInputElement ? node.type : "", isLine: node instanceof HTMLInputElement, accepts: kind === "file" ? clean(node.accept, 90) : "", isSeveral: kind === "file" && node.multiple });
       }
       const height = Math.max(document.documentElement.scrollHeight, 1);
       return { items, text: textNear(root, limit), hasMore: scrollY + innerHeight < height - 40, isDialog: Boolean(dialog), place: Math.round(scrollY) };
@@ -196,18 +237,9 @@ globalThis.pontilAgent ??= (() => {
         getSelection().selectAllChildren(node);
         document.execCommand("insertText", false, text);
       } else {
-        const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, "value").set.call(node, text);
-        node.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
-        node.dispatchEvent(new Event("change", { bubbles: true }));
+        fill(node, text);
       }
-      if (submits && isSearch(node)) {
-        const options = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
-        const goesOn = node.dispatchEvent(new KeyboardEvent("keydown", options));
-        node.dispatchEvent(new KeyboardEvent("keypress", options));
-        node.dispatchEvent(new KeyboardEvent("keyup", options));
-        if (goesOn) node.form?.requestSubmit();
-      }
+      if (submits && isSearch(node)) enter(node);
       return true;
     },
 
@@ -225,10 +257,97 @@ globalThis.pontilAgent ??= (() => {
       return clean(option.text);
     },
 
-    scroll() {
-      const before = scrollY;
-      scrollBy({ top: innerHeight * 0.85, behavior: "instant" });
-      return Math.abs(scrollY - before) > 4;
+    scroll(to = "down") {
+      // Many web apps scroll a part of the page instead of the page.
+      const isLong = (node) => node.scrollHeight > node.clientHeight + 40 && /auto|scroll|overlay/.test(getComputedStyle(node).overflowY);
+      const whole = document.scrollingElement ?? document.documentElement;
+      let box = whole;
+      if (whole.scrollHeight <= innerHeight + 40) {
+        for (let node = document.elementFromPoint(innerWidth / 2, innerHeight / 2); node && node !== document.body; node = node.parentElement) if (isLong(node)) { box = node; break; }
+        if (box === whole) box = [...document.querySelectorAll("main, [role=main], div, section, ul")].filter((node) => node.clientHeight > innerHeight / 3 && isLong(node)).sort((one, two) => two.clientWidth * two.clientHeight - one.clientWidth * one.clientHeight)[0] ?? whole;
+      }
+      const before = box.scrollTop, step = (box === whole ? innerHeight : box.clientHeight) * 0.85;
+      box.scrollTo({ top: to === "top" ? 0 : to === "bottom" ? box.scrollHeight : before + (to === "up" ? -step : step), behavior: "instant" });
+      return Math.abs(box.scrollTop - before) > 4;
+    },
+
+    // What a key would act on.
+    focus() {
+      const node = focused();
+      if (!node) return { name: "", risk: "", isSearch: false, isField: false };
+      const inForm = isField(node) && !isSearch(node) && (node.isContentEditable || node instanceof HTMLInputElement);
+      return { name: nameOf(node), risk: riskOf(node) || (inForm ? "submit" : ""), isSearch: isField(node) && isSearch(node), isField: isField(node) };
+    },
+
+    key(name) {
+      const node = focused() ?? document.body;
+      if (name === "Enter" && isField(node)) { enter(node); return true; }
+      if ((name === "Enter" || name === "Space") && node !== document.body && !isField(node)) { press(node); return true; }
+      const goesOn = strike(node, name);
+      if (goesOn && name === "Tab") {
+        const stops = all(document).filter((item) => !item.disabled && (item.tabIndex >= 0 || item.isContentEditable) && isShown(item));
+        (stops[stops.indexOf(node) + 1] ?? stops[0])?.focus();
+      }
+      if (goesOn && name === "Backspace" && isField(node)) document.execCommand("delete");
+      return true;
+    },
+
+    // Types a login that the model only knows by name. Pontil has checked the field before, and it is checked again here.
+    secret(index, value, kind, host) {
+      const node = nodes[index];
+      // The page could have moved on to another site in the meantime.
+      if (host !== undefined && location.hostname !== host) return false;
+      if (!node?.isConnected || !(node instanceof HTMLInputElement) || isSearch(node)) return false;
+      if (kind === "password" ? node.type !== "password" : !["text", "email", "tel", "number", "password"].includes(node.type)) return false;
+      node.scrollIntoView({ block: "center", behavior: "instant" });
+      flash(node);
+      node.focus();
+      fill(node, value);
+      return true;
+    },
+
+    // Blurs whatever shows one of these values, for the moment in which a picture is taken.
+    cover(values) {
+      const has = (text) => values.some((value) => text?.toLowerCase().includes(value.toLowerCase()));
+      const hide = (node) => {
+        covered.push([node, node.style.getPropertyValue("filter"), node.style.getPropertyPriority("filter")]);
+        node.style.setProperty("filter", "blur(12px)", "important");
+      };
+      for (const node of document.querySelectorAll("input, textarea")) if (has(node.value)) hide(node);
+      const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && has(node.data)) hide(node.parentElement);
+      return covered.length;
+    },
+
+    uncover() {
+      for (const [node, value, priority] of covered) node.style.setProperty("filter", value, priority);
+      covered = [];
+    },
+
+    // Opens the page's file chooser, which Pontil answers with the files the person agreed to.
+    choosesFiles(index) {
+      const node = nodes[index];
+      if (!node?.isConnected) return false;
+      if (!isChooser(node)) node.scrollIntoView({ block: "center", behavior: "instant" });
+      flash(node);
+      if (isChooser(node)) node.click(); else press(node);
+      return true;
+    },
+
+    // For pages where no chooser opens: puts the files into the field, or drops them on the place for them.
+    drop(index, files) {
+      const node = nodes[index];
+      if (!node?.isConnected) return false;
+      const transfer = bundle(files);
+      const near = isChooser(node) ? node : node.querySelector?.("input[type=file]") ?? node.closest("form, [role=dialog], section, div")?.querySelector("input[type=file]");
+      if (near) {
+        near.files = transfer.files;
+        near.dispatchEvent(new Event("input", { bubbles: true }));
+        near.dispatchEvent(new Event("change", { bubbles: true }));
+        return near.files.length > 0;
+      }
+      for (const type of ["dragenter", "dragover", "drop"]) node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: transfer }));
+      return true;
     },
   };
 })();

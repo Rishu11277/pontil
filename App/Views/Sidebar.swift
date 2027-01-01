@@ -305,8 +305,17 @@ private struct TabList: View {
         ScrollViewReader { scroller in
             ScrollView {
                 LazyVStack(spacing: 4) {
-                    ForEach(rows, id: \.first!.id) { row in
-                        if row.count == 1 { TabRow(window: window, tab: row[0]) } else { SplitRow(window: window, tabs: row) }
+                    ForEach(rows) { row in
+                        if let header = row.header {
+                            GroupHeader(window: window, group: header)
+                        } else {
+                            Group { if row.tabs.count == 1 { TabRow(window: window, tab: row.tabs[0]) } else { SplitRow(window: window, tabs: row.tabs) } }
+                                .padding(.leading, row.group == nil ? 0 : 14)
+                                // A thin line in the group's color holds its tabs together.
+                                .overlay(alignment: .leading) {
+                                    if let group = row.group { Capsule().fill(group.tint.color.opacity(0.55)).frame(width: 2).padding(.vertical, 2).padding(.leading, 6) }
+                                }
+                        }
                     }
                     Button { window.newTab() } label: {
                         HStack(spacing: Theme.inset) {
@@ -328,16 +337,28 @@ private struct TabList: View {
         }
     }
 
+    /// One line of the list: the name of a group, a tab, or tabs that are shown side by side.
+    private struct Row: Identifiable {
+        let id: UUID
+        var header: TabGroup?
+        var group: TabGroup?
+        var tabs: [Tab] = []
+    }
+
     /// Tabs in a split share one row, placed where the first of them is.
-    private var rows: [[Tab]] {
-        var used: Set<UUID> = []
-        var result: [[Tab]] = []
-        let tabs = window.spaceTabs
+    private var rows: [Row] {
+        var used: Set<UUID> = [], result: [Row] = [], last: UUID?
+        let tabs = window.spaceTabs, current = window.currentTab
         for tab in tabs where !used.contains(tab.id) {
-            let group = window.splits.first { $0.contains(tab.id) }?.compactMap { id in tabs.first { $0.id == id } } ?? [tab]
-            let row = group.isEmpty ? [tab] : group
-            used.formUnion(row.map(\.id))
-            result.append(row)
+            let group = window.group(tab.groupID)
+            if let group, group.id != last { result.append(Row(id: group.id, header: group)) }
+            last = group?.id
+            // Of a folded group, only the page that is open stays in the list.
+            if group?.isFolded == true, tab !== current { continue }
+            let split = window.splits.first { $0.contains(tab.id) }?.compactMap { id in tabs.first { $0.id == id } } ?? []
+            let members = split.isEmpty ? [tab] : split
+            used.formUnion(members.map(\.id))
+            result.append(Row(id: members[0].id, group: group, tabs: members))
         }
         return result
     }
@@ -424,6 +445,7 @@ struct TabMenu: View {
         if !window.isPrivate {
             Button(tab.pinID == nil ? "Pin" : "Unpin", systemImage: "pin") { tab.pinID == nil ? window.pin(tab) : window.unpin(tab) }
         }
+        TabGroupItems(window: window, tab: tab)
         if let current = window.currentTab, current !== tab, window.visibleTabs.count < 3 {
             Button("Show Beside Current Tab", systemImage: "rectangle.split.2x1") {
                 withAnimation(Theme.spring) { window.join(tab, with: current) }

@@ -10,6 +10,7 @@ nonisolated struct TabSnapshot: Codable, Sendable {
     var url: URL?
     var title: String
     var pinID: UUID?
+    var groupID: UUID?
     var state: Data?
 }
 
@@ -19,6 +20,8 @@ nonisolated struct WindowSnapshot: Codable, Sendable {
     var tabs: [TabSnapshot]
     var selection: [UUID: UUID]
     var splits: [[UUID]]
+    /// Missing in windows that an older version saved.
+    var groups: [TabGroup]?
     var isSidebarVisible: Bool
     var sidebarWidth: Double
 }
@@ -39,6 +42,7 @@ final class WindowModel: NSObject, Identifiable {
     private(set) var selection: [UUID: UUID] = [:]
     /// Tabs that are shown side by side, in order from left to right.
     private(set) var splits: [[UUID]] = []
+    private(set) var groups: [TabGroup] = []
     @ObservationIgnored private var closed: [TabSnapshot] = []
     @ObservationIgnored private var recency: [UUID] = []
 
@@ -105,6 +109,8 @@ final class WindowModel: NSObject, Identifiable {
         let ids = Set(tabs.map(\.id))
         selection = snapshot.selection.filter { known.contains($0.key) && ids.contains($0.value) }
         splits = snapshot.splits.map { $0.filter(ids.contains) }.filter { $0.count > 1 }
+        groups = (snapshot.groups ?? []).filter { known.contains($0.spaceID) }
+        tidyGroups()
         isSidebarVisible = snapshot.isSidebarVisible
         sidebarWidth = min(max(snapshot.sidebarWidth, 200), 380)
         currentTab?.activate()
@@ -113,7 +119,7 @@ final class WindowModel: NSObject, Identifiable {
     func snapshot() -> WindowSnapshot {
         WindowSnapshot(
             frame: controller?.window?.frame, spaceID: spaceID,
-            tabs: tabs.filter { $0.url != nil }.map(\.snapshot), selection: selection, splits: splits,
+            tabs: tabs.filter { $0.url != nil }.map(\.snapshot), selection: selection, splits: splits, groups: groups,
             isSidebarVisible: isSidebarVisible, sidebarWidth: sidebarWidth)
     }
 
@@ -138,7 +144,8 @@ final class WindowModel: NSObject, Identifiable {
     /// Tabs in the order the sidebar shows them, for keyboard stepping.
     private var orderedTabs: [Tab] {
         let pinned = Browser.shared.pins(in: spaceID).compactMap { pin in tabs.first { $0.pinID == pin.id } }
-        return pinned + spaceTabs
+        let current = currentTab
+        return pinned + spaceTabs.filter { $0 === current || group($0.groupID)?.isFolded != true }
     }
 
     // MARK: Opening
@@ -167,6 +174,7 @@ final class WindowModel: NSObject, Identifiable {
             while position < tabs.count, tabs[position].openerID == opener.id { position += 1 }
             tabs.insert(tab, at: position)
             tab.openerID = opener.id
+            tab.groupID = tab.groupID ?? opener.groupID
         } else if let opener {
             let position = tabs.firstIndex { $0.pinID == nil && $0.openerID != opener.id } ?? tabs.count
             tabs.insert(tab, at: position)
@@ -178,6 +186,7 @@ final class WindowModel: NSObject, Identifiable {
         } else {
             tabs.append(tab)
         }
+        tidyGroups()
         Browser.shared.extensions.didOpen(tab: tab)
         switch target {
         case .background: tab.wake()
@@ -325,6 +334,7 @@ final class WindowModel: NSObject, Identifiable {
             if wasCurrent, let next { select(next) } else if let next { selection[tab.spaceID] = next.id }
             if tabs.isEmpty, Browser.shared.settings.closesWindowWithLastTab { controller?.window?.performClose(nil) }
         }
+        tidyGroups()
         Browser.shared.scheduleSave()
     }
 
@@ -346,6 +356,7 @@ final class WindowModel: NSObject, Identifiable {
             snapshot.pinID = nil
         }
         snapshot.id = UUID()
+        if group(snapshot.groupID)?.spaceID != snapshot.spaceID { snapshot.groupID = nil }
         insert(Tab(snapshot: snapshot, window: self))
     }
 
@@ -379,6 +390,9 @@ final class WindowModel: NSObject, Identifiable {
         tabs.insert(tab, at: goal)
         tab.openerID = nil
         if tab.pinID != nil { unpin(tab) }
+        // Dropped among the tabs of a group, it belongs to them. Dropped anywhere else, it leaves its own.
+        tab.groupID = self.tab(target)?.groupID
+        tidyGroups()
         Browser.shared.scheduleSave()
     }
 
@@ -391,7 +405,9 @@ final class WindowModel: NSObject, Identifiable {
             selection[spaceID] = row.last?.id
         }
         tab.pinID = nil
+        tab.groupID = nil
         tab.move(to: space)
+        tidyGroups()
         if wasCurrent { select(space: space.id) }
         selection[space.id] = tab.id
         for visible in visibleTabs { visible.activate() }
@@ -404,6 +420,8 @@ final class WindowModel: NSObject, Identifiable {
         guard let url = tab.url, tab.pinID == nil, !isPrivate else { return }
         withAnimation(Theme.spring) {
             tab.pinID = Browser.shared.pin(url: url, title: tab.displayTitle, in: tab.spaceID).id
+            tab.groupID = nil
+            tidyGroups()
         }
         show(Toast(symbol: "pin.fill", text: "Pinned to \(space?.name ?? "this Space")"))
     }
@@ -432,10 +450,143 @@ final class WindowModel: NSObject, Identifiable {
         }
         tabs.removeAll { !known.contains($0.spaceID) }
         selection = selection.filter { known.contains($0.key) }
+        tidyGroups()
         if !known.contains(spaceID), let first = spaces.first {
             spaceID = first.id
             for tab in visibleTabs { tab.activate() }
         }
+    }
+
+    // MARK: Groups
+
+    func group(_ id: UUID?) -> TabGroup? { id.flatMap { id in groups.first { $0.id == id } } }
+    func tabs(in group: TabGroup) -> [Tab] { tabs.filter { $0.groupID == group.id } }
+    /// The groups of this Space, in the order of their tabs.
+    var spaceGroups: [TabGroup] {
+        var seen: Set<UUID> = []
+        return spaceTabs.compactMap { tab in tab.groupID.flatMap { seen.insert($0).inserted ? group($0) : nil } }
+    }
+
+    /// Keeps the tabs of each group together, and lets go of groups without tabs.
+    private func tidyGroups() {
+        guard !groups.isEmpty || tabs.contains(where: { $0.groupID != nil }) else { return }
+        let places = Dictionary(groups.map { ($0.id, $0.spaceID) }) { first, _ in first }
+        for tab in tabs { if let id = tab.groupID, tab.pinID != nil || places[id] != tab.spaceID { tab.groupID = nil } }
+        let used = Set(tabs.compactMap(\.groupID))
+        if groups.contains(where: { !used.contains($0.id) }) { groups.removeAll { !used.contains($0.id) } }
+        let gathered = TabGroup.gathered(tabs, group: \.groupID)
+        if gathered.map(\.id) != tabs.map(\.id) { tabs = gathered }
+    }
+
+    /// Makes a group out of tabs of one Space. Returns nil if there is nothing to group.
+    @discardableResult
+    func makeGroup(_ members: [Tab], name: String = "", tint: Space.Tint? = nil) -> TabGroup? {
+        let members = members.filter { $0.pinID == nil }
+        guard let space = members.first?.spaceID else { return nil }
+        let group = TabGroup(spaceID: space, name: name, tint: tint ?? TabGroup.freshTint(among: groups.filter { $0.spaceID == space }))
+        groups.append(group)
+        add(members.filter { $0.spaceID == space }, to: group)
+        return group
+    }
+
+    func add(_ members: [Tab], to group: TabGroup) {
+        for tab in members where tab.spaceID == group.spaceID && tab.pinID == nil { tab.groupID = group.id }
+        tidyGroups()
+        Browser.shared.scheduleSave()
+    }
+
+    func ungroup(_ members: [Tab]) {
+        for tab in members {
+            guard let group = group(tab.groupID) else { continue }
+            tab.groupID = nil
+            // It goes right behind the others, instead of staying between them.
+            if let last = tabs.lastIndex(where: { $0.groupID == group.id }), let from = tabs.firstIndex(where: { $0 === tab }), from < last {
+                tabs.remove(at: from)
+                tabs.insert(tab, at: last)
+            }
+        }
+        tidyGroups()
+        Browser.shared.scheduleSave()
+    }
+
+    func update(_ group: TabGroup) {
+        guard let index = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        groups[index] = group
+        Browser.shared.scheduleSave()
+    }
+
+    func fold(_ group: TabGroup) {
+        var copy = group
+        copy.isFolded.toggle()
+        withAnimation(Theme.spring) { update(copy) }
+    }
+
+    /// Opens a little field for the name, for groups made by hand.
+    var namingGroup: UUID?
+
+    func groupByHand(_ members: [Tab]) {
+        withAnimation(Theme.spring) { namingGroup = makeGroup(members)?.id }
+    }
+
+    /// Puts the tabs of a Space in an order. Tabs that aren't in the list go to the end.
+    func order(_ ids: [UUID], in space: UUID) {
+        let own = TabGroup.ordered(tabs.filter { $0.spaceID == space && $0.pinID == nil }, by: ids, id: \.id)
+        tabs = tabs.filter { $0.spaceID != space || $0.pinID != nil } + own
+        for tab in own { tab.openerID = nil }
+        tidyGroups()
+        Browser.shared.scheduleSave()
+    }
+
+    // MARK: Taking things back
+
+    /// Where every tab is, to go back to after the assistant changed it.
+    struct Arrangement {
+        fileprivate var order: [UUID]
+        fileprivate var spaces: [UUID: UUID]
+        fileprivate var members: [UUID: UUID]
+        fileprivate var groups: [TabGroup]
+        fileprivate var splits: [[UUID]]
+    }
+
+    var arrangement: Arrangement {
+        Arrangement(
+            order: tabs.map(\.id), spaces: Dictionary(tabs.map { ($0.id, $0.spaceID) }) { first, _ in first },
+            members: Dictionary(tabs.compactMap { tab in tab.groupID.map { (tab.id, $0) } }) { first, _ in first }, groups: groups, splits: splits)
+    }
+
+    /// Tabs that were opened later stay where they are, at the end.
+    func restore(_ old: Arrangement) {
+        let current = currentTab
+        for tab in tabs {
+            guard let id = old.spaces[tab.id], id != tab.spaceID, let space = Browser.shared.space(id) else { continue }
+            remove(from: tab)
+            tab.move(to: space)
+        }
+        let newer = groups.filter { group in !old.groups.contains { $0.id == group.id } }
+        groups = old.groups.filter { Browser.shared.space($0.spaceID) != nil || isPrivate } + newer
+        for tab in tabs where old.spaces[tab.id] != nil { tab.groupID = old.members[tab.id] }
+        tabs = TabGroup.ordered(tabs, by: old.order, id: \.id)
+        let ids = Set(tabs.map(\.id))
+        splits = old.splits.map { $0.filter(ids.contains) }.filter { $0.count > 1 }
+        tidyGroups()
+        selection = selection.filter { space, id in tab(id)?.spaceID == space }
+        if let current, contains(current) { select(current) } else if currentTab == nil, let last = spaceTabs.last { select(last) }
+        Browser.shared.scheduleSave()
+    }
+
+    /// Brings closed tabs back as they were, without showing them.
+    func bringBack(_ snapshots: [TabSnapshot]) {
+        for var snapshot in snapshots where tab(snapshot.id) == nil {
+            if Browser.shared.space(snapshot.spaceID) == nil { snapshot.spaceID = spaceID }
+            if let pin = snapshot.pinID, tabs.contains(where: { $0.pinID == pin }) || !Browser.shared.pins.contains(where: { $0.id == pin }) { snapshot.pinID = nil }
+            closed.removeAll { $0.id == snapshot.id }
+            let tab = Tab(snapshot: snapshot, window: self)
+            tabs.append(tab)
+            Browser.shared.extensions.didOpen(tab: tab)
+        }
+        tidyGroups()
+        if currentTab == nil, let last = spaceTabs.last { select(last) }
+        Browser.shared.scheduleSave()
     }
 
     // MARK: Splits

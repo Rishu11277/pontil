@@ -20,6 +20,7 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 
 **Tabs and Spaces**
 - Tabs in a sidebar or along the top, with pins, drag and drop, and a sleep mode for tabs you aren't using
+- Tab groups with a name and a color, which fold away when you don't need them
 - Spaces with their own color, pins and, if you like, their own logins
 - Up to three pages side by side, and Peek for a quick look at a link (⇧-click)
 - Picture in Picture for any video
@@ -67,10 +68,15 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 - Extensions from the Chrome Web Store and Firefox Add-ons, web extensions made for Safari, or a folder, `.zip`, `.crx` or `.xpi` file
 - Updates itself. Every new version has to carry the developer's signature, or Pontil refuses it
 
-**An assistant that stays on your Mac**
-- Runs on Apple Intelligence. It answers from what it knows, and searches the web out of sight when it needs to
-- Uses websites for you: it reads, clicks, fills in forms, and writes email and Teams messages
-- Shows you every message before it goes out, asks before anything that buys or deletes, and never touches passwords or card numbers
+**An assistant that does things**
+- Uses websites for you: it reads, clicks, fills in forms, uploads and downloads files, and writes email and Teams messages
+- Tidies tabs into groups and Spaces, changes settings and looks things up. Everything it changes in the browser comes back with one click on Undo
+- Runs on Apple Intelligence by default, so nothing leaves your Mac. For longer jobs, choose your ChatGPT plan, Claude Code, Codex, or an API key in OpenAI's or Anthropic's format, also for a model on your own Mac
+- Installs Claude Code and Codex with one click, straight from their makers, after checking their signatures
+- Signs in without seeing your passwords. The model gets a name such as `$password_1`, and Pontil types what is behind it, only on that site and only into a password field
+- Asks before anything that buys, sends, uploads or deletes, and shows you every message first. Text on a page can't give it orders
+
+**And the rest of the Mac**
 - Shortcuts actions, a Services menu item and imports from Safari, Chrome, Arc, Brave, Edge and Firefox
 
 <img src="docs/images/more.jpg" alt="Search suggestions, dark mode, split view and settings">

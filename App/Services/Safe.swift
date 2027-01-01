@@ -2,11 +2,13 @@ import CryptoKit
 import Foundation
 import PontilCore
 
-/// The one secret Pontil keeps in the Keychain: the key that protects saved passwords, and the sync account.
-/// Keeping both in a single item means macOS asks at most once after an update.
+/// The one secret Pontil keeps in the Keychain: the key that protects saved passwords, the sync account, and the keys for models.
+/// Keeping them in a single item means macOS asks at most once after an update.
 nonisolated struct Safe: Codable, Sendable {
     var localKey: Data
     var account: Account?
+    /// Keys and logins for the assistant's models. They stay on this Mac.
+    var models: [String: String]?
 
     private static var item: [CFString: Any] {
         [
@@ -49,6 +51,13 @@ final class SafeKeeper {
         safe = opened
         UserDefaults.standard.set(true, forKey: Self.flag)
         return opened
+    }
+
+    func setModelKey(_ key: String?, for name: String) async throws {
+        var updated = try await open()
+        updated.models = (updated.models ?? [:]).merging([name: key ?? ""]) { $1 }.filter { !$0.value.isEmpty }
+        try await updated.save()
+        safe = updated
     }
 
     func setAccount(_ account: Account?) async throws {

@@ -631,11 +631,11 @@ import WebKit
     @Test func assistantAsksFirstAndStops() async throws {
         let window = try await newWindow()
         defer { close(window) }
-        var answers: [Bool] = []
+        var answers: [Assistant.Approval.Answer] = []
         window.toggleAssistant()
         window.assistant.approval = .init(question: "Press “Buy”?", detail: "") { answers.append($0) }
         window.toggleAssistant()
-        #expect(answers == [false] && window.assistant.approval == nil)
+        #expect(answers == [.no] && window.assistant.approval == nil)
     }
 
     @Test func readsChromePackages() throws {
@@ -662,6 +662,23 @@ import WebKit
         window.select(space: space.id)
         #expect(window.currentTab === tabs[1])
         browser.remove(space)
+    }
+
+    @Test func keepsGroupsTogether() async throws {
+        let window = try await newWindow()
+        defer { close(window) }
+        let tabs = ["basic", "notes", "music", "mail"].map { window.open(page("\($0).html"), in: .newTab) }
+        let group = try #require(window.makeGroup([tabs[0], tabs[3]], name: "Work"))
+        #expect(window.tabs.map(\.id) == [tabs[0], tabs[3], tabs[1], tabs[2]].map(\.id))
+        // Dropped among its tabs, a tab joins. Dropped elsewhere, it leaves.
+        window.move(tabs[2].id, before: tabs[3].id)
+        #expect(tabs[2].groupID == group.id)
+        window.move(tabs[2].id, before: tabs[1].id)
+        #expect(tabs[2].groupID == nil)
+        let saved = window.snapshot()
+        #expect(saved.groups?.first?.name == "Work" && saved.tabs.filter { $0.groupID == group.id }.count == 2)
+        window.ungroup([tabs[0], tabs[3]])
+        #expect(window.groups.isEmpty)
     }
 
     // MARK: Real input

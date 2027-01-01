@@ -93,14 +93,17 @@ extension Assistant {
             return waiting.resume(returning: request)
         }
         guard !request.isEmpty else { return }
+        let choice = ModelHub.shared.choice
         begin(request) { [weak window] in
             guard let window else { return }
+            guard choice.source == .apple else { return try await self.work(on: request, with: choice, in: window) }
             switch try await self.route(request, window.currentTab) {
             case .own: try await self.answer(request)
             case .page: if let tab = window.currentTab { try await self.answer(request, about: tab) }
             case .web: do { try await self.research(request, in: window) } catch where Self.isRefusal(error) { self.showResults(for: request, in: window) }
             case .browser:
                 do { try await self.work(on: request, in: window) } catch where Self.isRefusal(error) { self.showResults(for: request, in: window) }
+            case .pontil: try await self.tidy(request, in: window)
             }
         }
     }
@@ -123,17 +126,26 @@ extension Assistant {
         guard !isAnswering else { return }
         messages.append(Message(role: .person, text: shown))
         isAnswering = true
+        changes = []
         task = Task {
             do {
                 try await job()
             } catch is CancellationError {
                 if !messages.isEmpty { note("Stopped.") }
+            } catch let failure as ModelReply.Failure {
+                note(failure.message)
+            } catch let refusal as ModelClient.Unwelcome {
+                note(refusal.message)
+            } catch let problem as HarnessHost.Problem {
+                note(problem.text)
             } catch where Self.isRefusal(error) {
                 note("Apple's safety filter stopped the model here. It is sometimes wrong. Try asking in other words.")
             } catch {
-                note("Apple's model couldn't go on. Try asking in other words, or in smaller steps.")
+                note(ModelHub.shared.choice.source == .apple ? "Apple's model couldn't go on. Try asking in other words, or in smaller steps." : "The model couldn't go on. Try again.")
             }
-            decide(false)
+            letGo()
+            if !messages.isEmpty { offerUndo() }
+            toolbox?.end()
             isAnswering = false
             isActing = false
         }
@@ -141,7 +153,7 @@ extension Assistant {
 
     // MARK: What a request needs
 
-    private enum Need { case own, page, web, browser }
+    private enum Need { case own, page, web, browser, pontil }
 
     private func route(_ request: String, _ tab: Tab?) async throws -> Need {
         let hasPage = tab?.url?.isWeb == true
@@ -149,6 +161,7 @@ extension Assistant {
         case .page where hasPage: return .page
         case .web: return .web
         case .browser: return .browser
+        case .tidy: return .pontil
         default: break
         }
         let open = "the open page", web = "a web search", act = "using a website or an account", own = "nothing else"
@@ -321,37 +334,6 @@ extension Assistant {
         let content = try? await session.respond(to: "The task: \(request)", schema: schema, options: GenerationOptions(temperature: 0)).content
         let parts = AgentRules.plan((try? content?.value([String].self, forProperty: "parts")) ?? [], request: request)
         return parts.isEmpty ? [request] : parts
-    }
-
-    /// Answers the question that is waiting, if there is one.
-    func decide(_ isAllowed: Bool) {
-        let waiting = approval
-        approval = nil
-        waiting?.answer(isAllowed)
-        if !isAllowed {
-            question?.resume(returning: nil)
-            question = nil
-        }
-    }
-
-    private func note(_ text: String) { messages.append(Message(role: .note, text: text)) }
-    private func say(_ symbol: String, _ text: String) { messages.append(Message(role: .step, text: text, symbol: symbol)) }
-
-    private func ask(_ question: String, _ detail: String, yes: String = "Allow", no: String = "Don't Allow") async throws -> Bool {
-        try Task.checkCancellation()
-        let answer = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
-            approval = Approval(question: question, detail: detail, yes: yes, no: no) { done.resume(returning: $0) }
-        }
-        try Task.checkCancellation()
-        return answer
-    }
-
-    /// Asks something only the person knows and waits for the answer.
-    private func hear(_ words: String) async throws -> String {
-        messages.append(Message(role: .model, text: words))
-        let answer = await withCheckedContinuation { question = $0 }
-        try Task.checkCancellation()
-        return answer ?? ""
     }
 
     // MARK: The loop
@@ -866,7 +848,7 @@ extension Assistant {
 
 extension Tab {
     /// Runs one of the assistant's page tools.
-    fileprivate func agent(_ call: String, _ arguments: [String: Any] = [:]) async -> Any? {
+    func agent(_ call: String, _ arguments: [String: Any] = [:]) async -> Any? {
         guard let webView, url?.isWeb == true else { return nil }
         return try? await webView.callAsyncJavaScript("\(WebSetup.agentScript)\nreturn pontilAgent.\(call);", arguments: arguments, in: nil, contentWorld: WebSetup.world)
     }

@@ -335,6 +335,10 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        if let chooser = tab.chooser {
+            chooser.wasAsked = true
+            return chooser.files.isEmpty ? nil : parameters.allowsMultipleSelection ? chooser.files : Array(chooser.files.prefix(1))
+        }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = parameters.allowsDirectories

@@ -31,6 +31,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var openerID: UUID?
 
     var pinID: UUID?
+    /// The group it is in, which the window keeps.
+    var groupID: UUID?
     private(set) var url: URL?
     var title: String
     var icon: NSImage?
@@ -72,6 +74,15 @@ final class Tab: NSObject, Identifiable {
     var storeOffer: StoreItem?
     var isMuted = false { didSet { applyMute() } }
     private(set) var zoom: CGFloat = 1
+    /// Whether the assistant works here. The page then goes on while the person looks at another tab.
+    @ObservationIgnored var isInUse = false { didSet { webView?.configuration.preferences.inactiveSchedulingPolicy = isInUse ? .none : .suspend } }
+    /// The files that the assistant puts in when the page asks for some. Without any, the page gets none, and nobody has to close a window.
+    final class Chooser {
+        let files: [URL]
+        var wasAsked = false
+        init(files: [URL]) { self.files = files }
+    }
+    @ObservationIgnored var chooser: Chooser?
 
     private(set) var webView: PontilWebView?
     @ObservationIgnored var lastActive = Date.now
@@ -113,6 +124,7 @@ final class Tab: NSObject, Identifiable {
         self.window = window
         title = snapshot.title
         pinID = snapshot.pinID
+        groupID = snapshot.groupID
         state = snapshot.state
         super.init()
         loadIcon()
@@ -143,7 +155,7 @@ final class Tab: NSObject, Identifiable {
     }
 
     var snapshot: TabSnapshot {
-        TabSnapshot(id: id, spaceID: spaceID, url: url, title: displayTitle, pinID: pinID, state: currentState)
+        TabSnapshot(id: id, spaceID: spaceID, url: url, title: displayTitle, pinID: pinID, groupID: groupID, state: currentState)
     }
 
     private var currentState: Data? { (webView?.interactionState as? Data) ?? state }
@@ -185,7 +197,7 @@ final class Tab: NSObject, Identifiable {
         }
     }
 
-    var canSleep: Bool { webView != nil && !isPlaying && !isCapturing && !isLoading && !vault.isBusy && url?.isWeb == true }
+    var canSleep: Bool { webView != nil && !isInUse && !isPlaying && !isCapturing && !isLoading && !vault.isBusy && url?.isWeb == true }
 
     /// Sleeps unless that would lose something, such as words typed into a form.
     func sleepIfSafe() async {
@@ -566,6 +578,7 @@ final class Tab: NSObject, Identifiable {
         webView.allowsMagnification = settings.pinchZooms
         webView.isInspectable = settings.allowsInspector
         let preferences = webView.configuration.preferences
+        if isInUse { preferences.inactiveSchedulingPolicy = .none }
         preferences.minimumFontSize = CGFloat(settings.minimumFontSize)
         preferences.tabFocusesLinks = settings.tabKeyFocusesLinks
         preferences.shouldPrintBackgrounds = settings.printsBackgrounds

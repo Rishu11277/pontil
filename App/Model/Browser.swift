@@ -34,6 +34,7 @@ final class Browser {
     let icons: IconStore
     let extensions: ExtensionManager
     let passwords: PasswordVault
+    @ObservationIgnored let keeper: SafeKeeper
     let copies: PageCopies
     let sync: SyncService
 
@@ -59,6 +60,7 @@ final class Browser {
         blocker = ContentBlocker(folder: folder.appending(path: "Filters", directoryHint: .isDirectory))
         icons = IconStore(folder: caches.appending(path: "Icons", directoryHint: .isDirectory))
         let keeper = SafeKeeper(database: database)
+        self.keeper = keeper
         let sync = SyncService(database: database, keeper: keeper)
         self.sync = sync
         extensions = ExtensionManager(

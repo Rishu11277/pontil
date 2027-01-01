@@ -32,6 +32,13 @@ public enum AgentRules {
         return parts.url
     }
 
+    /// Whether an address that a model wrote is too short and ordinary to carry anything away, such as `example.com/search?q=lamp`.
+    public static func isPlain(_ url: URL, request: String) -> Bool {
+        let text = url.absoluteString.removingPercentEncoding ?? url.absoluteString
+        let words = String(text.map { "/.?&=+_-:#,;%".contains($0) ? " " : $0 })
+        return text.count < 200 && !carriesData(words, request: request)
+    }
+
     // MARK: Text from pages
 
     /// Phrases that talk to a model instead of a reader.
@@ -157,8 +164,8 @@ public enum AgentRules {
 
     // MARK: What a request is about
 
-    /// `web` is something to look up, `browser` something to do on a site.
-    public enum Hint { case page, web, browser }
+    /// `web` is something to look up, `browser` something to do on a site, `tidy` something to change in Pontil itself.
+    public enum Hint { case page, web, browser, tidy }
     public struct Topics: OptionSet, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
@@ -167,11 +174,20 @@ public enum AgentRules {
 
     /// Requests that say plainly what they need. The model decides about all others.
     public static func hint(_ request: String) -> Hint? {
+        if isAboutPontil(request) { return .tidy }
         if request.firstMatch(of: /\b(?:this|the\s(?:open|current))\s(?:page|article|site|website|post|video|recipe|story|product)\b|^\s*summari[sz]e\s(?:this|it)\b/.ignoresCase()) != nil { return .page }
         let action = /\b[a-z0-9-]+\.(?:com|org|net|edu|gov|io|dev|app|ai|co|uk|de|in)\b|^\s*(?:please\s)?(?:open|go\sto|visit|check\smy|order|buy\sme|book\s(?:a|me)|send|reply\sto|log\sin|sign\sin)\b|\b(?:gmail|outlook|microsoft\steams|on\steams|my\s(?:inbox|e-?mails?|calendar|account))\b/
         if request.firstMatch(of: action.ignoresCase()) != nil { return .browser }
         let lookup = /^\s*(?:please\s)?(?:search|look\sup|look\sfor|find\sme|google)\b|\b(?:search\sthe\sweb|on\sthe\sweb|online|latest|right\snow|news|weather|forecast|the\scurrent|currently|who\swon)\b/
         return request.firstMatch(of: lookup.ignoresCase()) != nil ? .web : nil
+    }
+
+    /// Whether a request is about tabs, Spaces, groups or settings and not about a site.
+    public static func isAboutPontil(_ request: String) -> Bool {
+        let verb = /\b(?:group|ungroup|sort|order|arrange|organi[sz]e|tidy|clean\sup|close|move|pin|unpin|rename|create|make|add|put|switch|change|turn|set|use|enable|disable|bookmark|save|delete|remove|fold|unfold|color)\b/
+        let thing = /\b(?:tabs?|tab\sgroups?|spaces?|sidebar|dark\s(?:mode|theme|look)|light\s(?:mode|theme|look)|(?:pontil|browser)(?:'s)?\s(?:settings?|theme|look)|search\sengine|corners|reading\slist|bookmarks?)\b/
+        let elsewhere = /\b[a-z0-9-]+\.(?:com|org|net|edu|gov|io|dev|app|ai|co|uk|de|in)\b|\b(?:search\sthe\sweb|gmail|outlook|teams|email)\b/
+        return request.firstMatch(of: verb.ignoresCase()) != nil && request.firstMatch(of: thing.ignoresCase()) != nil && request.firstMatch(of: elsewhere.ignoresCase()) == nil
     }
 
     /// The words to search for, without “please look up” in front.
@@ -224,6 +240,20 @@ public enum AgentRules {
     /// An answer without links or pictures of the model's making. Pontil adds the real sources itself.
     public static func withoutLinks(_ text: String) -> String {
         text.replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.1) }.replacing(/https?:\/\/\S+/) { match in URL(string: String(match.0))?.host() ?? "" }
+    }
+
+    /// An answer with only the links that may be there. A link can carry something away when it is clicked, so the others become plain words.
+    public static func keepingLinks(_ text: String, where isFine: (URL) -> Bool) -> String {
+        text.replacing(/!\[([^\]]*)\]\([^)]*\)/) { String($0.1) }
+            .replacing(/\[([^\]]*)\]\(<?([^)\s>]+)>?[^)]*\)/) { match in
+                if let url = URL(string: String(match.2)), url.isWeb, isFine(url) { return String(match.0) }
+                return String(match.1)
+            }
+            .replacing(/(^|[^(<\w])(https?:\/\/[^\s<>)\]]+)/) { match in
+                let bare = String(match.2).replacing(/[.,;:!?'"]+$/, with: "")
+                guard let url = URL(string: bare) else { return String(match.0) }
+                return isFine(url) ? String(match.0) : "\(match.1)\(url.host() ?? "")"
+            }
     }
 
     /// One short line, for a search or a note.
