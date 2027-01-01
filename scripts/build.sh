@@ -19,5 +19,7 @@ if xcodebuild build -project Pontil.xcodeproj -scheme Pontil -configuration Rele
 else
   grep "error:" build/build.log | sort -u | head -5
   echo "It didn't build yet. Claude can read the full log, so there is nothing to copy."
+  date > build/finished
+  exit 1
 fi
 date > build/finished
