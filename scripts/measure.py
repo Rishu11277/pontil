@@ -1,7 +1,9 @@
 """Measures how fast browsers open and how much memory they use. Run scripts/measure.sh instead of this.
 
-Every browser does the same: it opens a small local page three times from a standstill, goes through forty local pages,
+Every browser does the same: it opens a small local page five times from a standstill, goes through sixty local pages,
 and then holds five real sites open. Pontil and Chrome use an empty profile in /tmp, so nobody's own tabs are touched.
+Safari has no such profile, so its test pages get windows of their own, which are closed again. Every run starts without
+the tabs of the one before.
 Memory is what Activity Monitor shows, for the app and every process that macOS runs for it."""
 import ctypes
 import http.server
@@ -25,17 +27,20 @@ SITES = [
     "https://www.theguardian.com/international",
     "https://www.cnn.com/",
 ]
-PAGES = 40
+PAGES = 60
+OPENINGS = 5
 MEGABYTE = 1_048_576
 
 # ---- The local pages
 
-PAINTED = "<script>addEventListener('load',()=>{let sent=0;const go=()=>{if(sent++)return;%s};requestAnimationFrame(()=>requestAnimationFrame(go));setTimeout(go,1500)})</script>"
+PAINTED = "<script>addEventListener('load',()=>{let sent=0;const go=()=>{if(!sent++)navigator.sendBeacon('/painted')};requestAnimationFrame(()=>requestAnimationFrame(go));setTimeout(go,1500)})</script>"
+# Waiting for the screen would round every page up to its next refresh, so these go on as soon as they have loaded.
+LOADED = "<script>addEventListener('load',()=>setTimeout(()=>{%s},0))</script>"
 WORDS = "Glass flows when it is hot and keeps its shape when it is cold. "
 
 
 def start_page():
-    return "<!doctype html><title>Start</title><h1>Start</h1>" + PAINTED % "navigator.sendBeacon('/painted')"
+    return "<!doctype html><title>Start</title><h1>Start</h1>" + PAINTED
 
 
 def long_page(number):
@@ -44,7 +49,7 @@ def long_page(number):
     work = "const seen={};for(let i=0;i<60000;i++){const k='k'+(i%977);seen[k]=(seen[k]||0)+i}document.title=document.title+Object.keys(seen).length%7;"
     frames = "".join(f"<iframe src=/frame?{number}.{n} width=90 height=40></iframe>" for n in range(6))
     after = f"location.href='/page?{number + 1}'" if number < PAGES else "navigator.sendBeacon('/finished')"
-    return f"<!doctype html><title>Page {number}</title><style>{style}</style><h1>Page {number}</h1>{frames}{rows}<script>{work}</script>" + PAINTED % after
+    return f"<!doctype html><title>Page {number}</title><style>{style}</style><h1>Page {number}</h1>{frames}{rows}<script>{work}</script>" + LOADED % after
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -124,9 +129,9 @@ class Mac:
 
 
 def newest(executable, containing=""):
-    """The process that runs this program, the newest one if there are several."""
+    """The process that runs this program, the newest one if there are several. macOS keeps the real Safari elsewhere."""
     lines = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
-    found = [int(line.split(None, 1)[0]) for line in lines if line.split(None, 1)[1].startswith(executable) and containing in line]
+    found = [int(line.split(None, 1)[0]) for line in lines if line.split(None, 1)[1].startswith((executable, "/System/Volumes/Preboot/Cryptexes/App/System" + executable)) and containing in line]
     found = [pid for pid in found if "Helper" not in MAC.path(pid)]
     return max(found) if found else None
 
@@ -143,6 +148,43 @@ class Browser:
     def pid(self):
         return newest(self.executable, self.flags[0] if self.flags else "")
 
+    def forget_tabs(self):
+        """Each run starts with no tabs from the one before."""
+        if self.home:
+            (pathlib.Path(self.home) / "Library/Application Support/Pontil/Session.json").unlink(missing_ok=True)
+
+    def script(self, *lines):
+        command = [part for line in lines for part in ("-e", line)]
+        try:
+            return subprocess.run(["osascript", *command], capture_output=True, text=True, timeout=60).stdout.strip()
+        except subprocess.TimeoutExpired:
+            return ""
+
+    def open_sites(self):
+        """Returns the window that Safari uses for them, so that only this one is closed again."""
+        window = ""
+        for site in SITES:
+            if self.name != "Safari":
+                self.open(site)
+            elif not window:
+                self.script('tell application "Safari"', "activate", f'make new document with properties {{URL:"{site}"}}', "end tell")
+                window = self.script('tell application "Safari" to get id of front window')
+                if not window:
+                    raise RuntimeError("macOS doesn't let Terminal control Safari")
+            else:
+                self.script(f'tell application "Safari" to tell window id {window}', f'set current tab to (make new tab with properties {{URL:"{site}"}})', "end tell")
+            time.sleep(5)
+        return window
+
+    def close_tests(self, window=""):
+        if self.name != "Safari" or not self.pid():
+            return
+        if window:
+            # macOS may have put the test pages into a window that was already there.
+            own = len(SITES)
+            self.script('tell application "Safari"', f"if (count of tabs of window id {window}) > {own} then", f"close (tabs -{own} thru -1 of window id {window})", "else", f"close window id {window}", "end if", "end tell")
+        self.script('tell application "Safari"', "repeat with w in (every window)", "try", f'close (every tab of w whose URL starts with "http://localhost:{PORT}/")', "end try", "end repeat", "end tell")
+
     def open(self, url):
         if self.flags:
             return subprocess.Popen([self.executable, *self.flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) if self.pid() else subprocess.run(["open", "-n", "-a", self.app, "--args", *self.flags, url])
@@ -153,13 +195,11 @@ class Browser:
     def quit(self):
         pid = self.pid()
         if pid is None:
-            return
+            return self.forget_tabs()
+        self.close_tests()
         # Chrome runs beside the person's own, which a polite request by name could reach instead.
         if not self.flags:
-            try:
-                subprocess.run(["osascript", "-e", f'tell application id "{self.identifier}" to quit'], capture_output=True, timeout=20)
-            except subprocess.TimeoutExpired:
-                pass
+            self.script(f'tell application id "{self.identifier}" to quit')
         else:
             os.kill(pid, 15)
         for _ in range(100):
@@ -167,34 +207,48 @@ class Browser:
                 break
             time.sleep(0.1)
         else:
+            # Only a browser with a test profile may be forced.
+            if not self.home and not self.flags:
+                raise SystemExit(f"{self.name} didn't quit, so nothing more was measured. Quit it yourself and start again.")
             os.kill(pid, 15)
         time.sleep(1.5)
+        self.forget_tabs()
 
 
-def measure(browser, keep_details=False):
+def are_lists_ready(home):
+    """When the lists were last prepared, or nothing. Pontil writes this file last."""
+    try:
+        lists = json.loads((pathlib.Path(home) / "Library/Application Support/Pontil/Filters/Lists.json").read_text())
+        return lists["updated"] if lists["documents"] and lists["filters"] else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def measure(label, browser, keep_details=False):
     print(f"  {browser.name} {browser.version}: opening...", flush=True)
     result = {"name": browser.name, "version": browser.version}
     browser.quit()
 
     if browser.home:
         # The first time, Pontil downloads and prepares its block lists. That isn't what a normal day looks like.
-        filters = pathlib.Path(browser.home) / "Library/Application Support/Pontil/Filters"
-        if not list(filters.glob("Sites-*.sqlite")):
-            (pathlib.Path(browser.home) / "Library").mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(browser.home) / "Library").mkdir(parents=True, exist_ok=True)
+        if not are_lists_ready(browser.home):
+            print("    preparing the block lists...", flush=True)
             browser.open(f"http://localhost:{PORT}/start")
-            for _ in range(120):
-                if list(filters.glob("Sites-*.sqlite")):
+            for _ in range(150):
+                if are_lists_ready(browser.home):
                     break
                 time.sleep(1)
-            time.sleep(8)
+            time.sleep(6)
             browser.quit()
+        result["lists"] = are_lists_ready(browser.home)
     elif browser.flags:
         browser.open(f"http://localhost:{PORT}/start")
         time.sleep(8)
         browser.quit()
 
     times = []
-    for _ in range(3):
+    for _ in range(OPENINGS):
         Site.seen.clear()
         began = time.monotonic()
         browser.open(f"http://localhost:{PORT}/start")
@@ -216,20 +270,31 @@ def measure(browser, keep_details=False):
     browser.quit()
 
     print("    holding five sites open...", flush=True)
-    for site in SITES:
-        browser.open(site)
-        time.sleep(6)
-    time.sleep(30)
+    window = browser.open_sites()
+    time.sleep(20)
     pid = browser.pid()
     result["processes"] = MAC.family(pid) if pid else []
     if keep_details and pid:
         for tool in (["vmmap", "-summary", str(pid)], ["heap", "-s", str(pid)], ["footprint", str(pid)]):
             try:
                 out = subprocess.run(tool, capture_output=True, text=True, timeout=90)
-                (HERE / f"{browser.name}-{browser.version}-{tool[0]}.txt").write_text(out.stdout + out.stderr)
+                (HERE / f"{label}-{tool[0]}.txt").write_text(out.stdout + out.stderr)
             except Exception as problem:
                 print(f"    {tool[0]}: {problem}")
+    browser.close_tests(window)
     browser.quit()
+    if keep_details:
+        # What Pontil does while it opens.
+        watch = subprocess.Popen(["sample", "Pontil", "2", "1", "-wait", "-file", str(HERE / f"{label}-opening.txt")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        browser.open(f"http://localhost:{PORT}/start")
+        try:
+            watch.wait(30)
+        except subprocess.TimeoutExpired:
+            watch.kill()
+        browser.quit()
+    if browser.home and are_lists_ready(browser.home) != result["lists"]:
+        print("    Careful: the block lists were prepared again during this.")
     return result
 
 
@@ -246,24 +311,26 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    pontil = Browser("Pontil", "/Applications/Pontil.app", "app.pontil.Pontil", home=str(TEMP / "home"))
-    everyday = pontil.pid()
+    installed = Browser("Pontil", "/Applications/Pontil.app", "app.pontil.Pontil")
+    everyday = installed.pid()
     if everyday:
         # How it looks in real use, with the person's own extensions. Only names of processes, never of pages.
-        (HERE / f"{label}-everyday.json").write_text(json.dumps(MAC.family(everyday), indent=1))
+        (HERE / f"everyday-{label}.json").write_text(json.dumps(MAC.family(everyday), indent=1))
+        installed.quit()
+    app = sys.argv[2] if len(sys.argv) > 2 else "/Applications/Pontil.app"
+    pontil = Browser("Pontil", app, "app.pontil.Pontil", home=str(TEMP / "home"))
     browsers = [(label, pontil)]
     if label == "before":
-        shutil.rmtree(TEMP, ignore_errors=True)
         if pathlib.Path("/Applications/Google Chrome.app").exists():
             browsers.append(("Chrome", Browser("Chrome", "/Applications/Google Chrome.app", "com.google.Chrome", flags=[f"--user-data-dir={TEMP}/chrome", "--no-first-run", "--no-default-browser-check"])))
         safari = Browser("Safari", "/Applications/Safari.app", "com.apple.Safari")
         if safari.pid():
-            print("  Safari is open, so it is left alone.")
+            print("  Safari is open, so it is left alone and not measured.")
         else:
             browsers.append(("Safari", safari))
     for name, browser in browsers:
         try:
-            result = measure(browser, keep_details=browser is pontil)
+            result = measure(name, browser, keep_details=browser is pontil)
         except Exception as problem:
             print(f"    {browser.name} could not be measured: {problem}")
             continue
