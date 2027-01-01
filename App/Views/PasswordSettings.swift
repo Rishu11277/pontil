@@ -747,7 +747,7 @@ private struct EditorSheet<Content: View>: View {
                 Text(title).font(Theme.title)
             }
             ScrollView { Groups { content }.padding(4) }
-                .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 480).fixedSize(horizontal: false, vertical: true).padding(-4)
+                .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 440).fixedSize(horizontal: false, vertical: true).padding(-4)
             HStack(spacing: Theme.margin) {
                 if let text = hasFailed ? "Pontil couldn't save this. Try again." : problem {
                     Text(text).font(Theme.small).foregroundStyle(Careful()).fixedSize(horizontal: false, vertical: true)

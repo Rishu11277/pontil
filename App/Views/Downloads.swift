@@ -59,7 +59,7 @@ struct DownloadsPanel: View {
             }
             .buttonStyle(.wideStandard).padding(.top, 4)
         }
-        .padding(12).frame(width: 352).floating()
+        .padding(12).frame(width: 400).floating()
         .onHover { isHovered = $0 }
         .task(id: Rest(isQuiet: active == 0 && !isHovered, latest: items.first?.id)) {
             // A panel that the person opened stays until they close it.

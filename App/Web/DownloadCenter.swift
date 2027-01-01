@@ -27,6 +27,8 @@ final class DownloadItem: Identifiable {
     @ObservationIgnored fileprivate weak var webView: WKWebView?
     @ObservationIgnored fileprivate var page: URL?
     @ObservationIgnored fileprivate var meter = TransferMeter()
+    /// What was here already when it went on. WebKit starts counting at zero and then jumps there.
+    @ObservationIgnored fileprivate var startedFrom: Int64 = 0
 
     init(source: URL?, name: String, page: URL? = nil, isPrivate: Bool = false, id: UUID = UUID(), startedAt: Date = .now) {
         self.source = source
@@ -99,6 +101,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         item.download = download
         item.state = .running
         item.meter = TransferMeter()
+        item.startedFrom = item.received
         item.isStalled = false
         download.delegate = self
         guard ticker == nil else { return }
@@ -115,6 +118,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         for item in running {
             guard let progress = item.download?.progress else { continue }
             let received = max(0, progress.completedUnitCount)
+            guard received >= item.startedFrom else { continue }
             if received != item.received { item.received = received }
             if progress.totalUnitCount > 0, progress.totalUnitCount != item.expected { item.expected = progress.totalUnitCount }
             item.meter.add(received, at: now)
@@ -150,7 +154,7 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
             try? FileManager.default.removeItem(at: chosen)
             destination = chosen
         } else {
-            destination = Self.freeName(for: suggestedFilename, in: Self.folder)
+            destination = await Self.place(suggestedFilename, in: Self.folder)
         }
         item?.file = destination
         item?.name = destination.lastPathComponent
@@ -168,8 +172,15 @@ final class DownloadCenter: NSObject, WKDownloadDelegate {
         return URL(filePath: chosen, directoryHint: .isDirectory)
     }
 
+    /// The first time, macOS asks whether Pontil may use the folder, and whoever touches it waits for the answer. That must
+    /// not be the main thread, or the whole browser stands still.
+    @concurrent private static func place(_ name: String, in folder: URL) async -> URL {
+        _ = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        return freeName(for: name, in: folder)
+    }
+
     /// "report.pdf", then "report 2.pdf", and so on. Never replaces a file.
-    static func freeName(for suggested: String, in folder: URL) -> URL {
+    nonisolated static func freeName(for suggested: String, in folder: URL) -> URL {
         var name = suggested.replacing("/", with: "-").replacing(":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         while name.hasPrefix(".") { name.removeFirst() }
         if name.isEmpty { name = "Download" }

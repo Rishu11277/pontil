@@ -46,6 +46,8 @@ enum Theme {
     static let title = Font.system(size: 22, weight: .bold)
 
     static var glass: Glass { settings.glass == .clear ? .clear : .regular }
+    /// How solid floating panels are, so that text on them stays readable over any page.
+    static var glassBody: Double { settings.glass == .clear ? 0.6 : 0.84 }
 }
 
 /// The only colors Pontil uses. White text is readable on every one of them.

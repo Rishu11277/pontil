@@ -127,7 +127,8 @@ struct FailureView: View {
     private var content: (symbol: String, title: String, advice: String) {
         let host = failure.url?.displayHost ?? "This page"
         return switch failure.kind {
-        case .offline: ("wifi.slash", "You're offline", "Pontil will load the page again once you're connected and reload.")
+        case .offline: ("wifi.slash", "You're offline", "Check your connection, then try again.")
+        case .dropped: ("wifi.exclamationmark", "The connection was lost", "\(host) stopped answering before the page was here. Try again.")
         case .notFound: ("questionmark.circle", "\(host) can't be found", "Check the address for a typing mistake.")
         case .refused: ("bolt.horizontal.circle", "\(host) isn't answering", "The site may be down. Try again in a few minutes.")
         case .timedOut: ("hourglass", "\(host) took too long", "The site or your connection may be slow. Try again.")

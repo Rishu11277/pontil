@@ -162,6 +162,6 @@ struct TransferMeterTests {
     }
 
     @Test func saysHowLongInPlainWords() {
-        #expect([0.2, 9, 59.5, 90, 3_599, 7_200, 200_000].map(TransferMeter.timeLeft) == ["1 second left", "9 seconds left", "1 minute left", "2 minutes left", "1 hour left", "2 hours left", "2 days left"])
+        #expect([0.2, 9, 59.5, 90, 3_599, 7_200, 200_000].map(TransferMeter.timeLeft) == ["1 sec left", "9 sec left", "1 min left", "2 min left", "1 hr left", "2 hr left", "2 days left"])
     }
 }

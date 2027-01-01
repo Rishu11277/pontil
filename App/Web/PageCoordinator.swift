@@ -124,7 +124,8 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         if error.domain == "WebKitErrorDomain", [102, 204].contains(error.code) { return }
         let failing = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? tab.url
         let kind: PageFailure.Kind = switch error.code {
-        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed: .offline
+        case NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed: .offline
+        case NSURLErrorNetworkConnectionLost: .dropped
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: .notFound
         case NSURLErrorCannotConnectToHost: .refused
         case NSURLErrorTimedOut: .timedOut

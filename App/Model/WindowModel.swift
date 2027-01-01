@@ -144,6 +144,8 @@ final class WindowModel: NSObject, Identifiable {
     @discardableResult
     func open(_ url: URL, in target: OpenTarget, after opener: Tab? = nil) -> Tab {
         if target == .current, let current = currentTab {
+            // The list may be what the person is leaving.
+            library = nil
             current.load(url)
             return current
         }

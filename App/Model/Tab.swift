@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct PageFailure: Equatable {
-    enum Kind: Equatable { case offline, notFound, refused, timedOut, certificate, blocked, crashed, other }
+    enum Kind: Equatable { case offline, dropped, notFound, refused, timedOut, certificate, blocked, crashed, other }
     var kind: Kind
     var url: URL?
     var detail: String

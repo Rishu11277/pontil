@@ -37,13 +37,14 @@ public struct TransferMeter: Sendable {
         return speed > 0 && expected > received ? Double(expected - received) / speed : nil
     }
 
-    /// “9 seconds left”, “3 minutes left”, “2 hours left”.
+    /// “9 sec left”, “3 min left”, “2 hr left”. Short, because it shares a line with the size and the speed.
     public static func timeLeft(_ seconds: Double) -> String {
-        func text(_ count: Int, _ unit: String) -> String { "\(count) \(unit)\(count == 1 ? "" : "s") left" }
+        func text(_ count: Int, _ unit: String) -> String { "\(count) \(unit) left" }
         let seconds = Int(min(max(seconds, 1), 1_000_000_000).rounded(.up))
-        if seconds < 60 { return text(seconds, "second") }
-        if seconds < 3_570 { return text(max(1, Int((Double(seconds) / 60).rounded())), "minute") }
-        if seconds < 84_600 { return text(max(1, Int((Double(seconds) / 3_600).rounded())), "hour") }
-        return text(max(1, Int((Double(seconds) / 86_400).rounded())), "day")
+        if seconds < 60 { return text(seconds, "sec") }
+        if seconds < 3_570 { return text(max(1, Int((Double(seconds) / 60).rounded())), "min") }
+        if seconds < 84_600 { return text(max(1, Int((Double(seconds) / 3_600).rounded())), "hr") }
+        let days = max(1, Int((Double(seconds) / 86_400).rounded()))
+        return text(days, days == 1 ? "day" : "days")
     }
 }

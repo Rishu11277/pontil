@@ -11,9 +11,10 @@ extension View {
             .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
     }
 
-    /// Anything that floats above a page.
+    /// Anything that floats above a page. Glass alone turns gray over a white page in the dark, so there is a surface in it.
     func floating() -> some View {
-        glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.panelRadius)).shadow(color: .black.opacity(0.10), radius: 16, y: 6)
+        background(Raised().opacity(Theme.glassBody), in: .rect(cornerRadius: Theme.panelRadius))
+            .glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.panelRadius)).shadow(color: .black.opacity(0.14), radius: 16, y: 6)
     }
 
     func hairline(_ radius: CGFloat) -> some View {
