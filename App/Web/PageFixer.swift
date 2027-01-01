@@ -11,30 +11,79 @@ final class PageFixer {
         var styles: NSObject?
     }
 
+    /// What the rules for any page hide on one host.
+    private struct General {
+        /// The classes and ids that were looked up already.
+        var names: Set<String> = []
+        var sheets: [NSObject] = []
+        /// Whether the rules that need no certain class or id are in place.
+        var isComplete = false
+    }
+
     private static let shield = WebSetup.resource("Shield")
     private static let hider = WebSetup.resource("Hider")
     private unowned let controller: WKUserContentController
     private var installed: [String: Installed] = [:]
+    private var general: [String: General] = [:]
     /// Hosts that belong to the page before this one.
     private var leftovers: Set<String> = []
 
     init(_ controller: WKUserContentController) { self.controller = controller }
 
     /// The main page is about to change. What it no longer needs goes once the new one is there.
-    func willOpenPage() { leftovers = Set(installed.keys) }
+    func willOpenPage() { leftovers = Set(installed.keys).union(general.keys) }
 
     func didOpenPage() {
-        for host in leftovers { remove(host) }
+        for host in leftovers {
+            remove(host)
+            removeGeneral(host)
+        }
         leftovers = []
     }
 
     func removeAll() {
         for host in Array(installed.keys) { remove(host) }
+        for host in Array(general.keys) { removeGeneral(host) }
         leftovers = []
     }
 
+    // MARK: Rules for any page
+
+    /// The names that nobody asked about yet. The next page on the same host starts with everything the last one needed.
+    func unknown(_ names: [String], on host: String) -> [String] {
+        let new = names.filter { general[host]?.names.contains($0) != true }
+        if !new.isEmpty { general[host, default: General()].names.formUnion(new) }
+        return new
+    }
+
+    func hide(_ selectors: [String], on host: String) {
+        if !selectors.isEmpty { addGeneral(SiteLookup.styles(hiding: selectors), on: host) }
+    }
+
+    func isComplete(on host: String) -> Bool { general[host]?.isComplete == true }
+
+    func complete(_ styles: String, on host: String) {
+        guard !isComplete(on: host) else { return }
+        general[host, default: General()].isComplete = true
+        if !styles.isEmpty { addGeneral(styles, on: host) }
+    }
+
+    private func addGeneral(_ styles: String, on host: String) {
+        if let sheet = UserStyles.add(styles, host: host, to: controller) { general[host, default: General()].sheets.append(sheet) }
+    }
+
+    func removeGeneral(_ host: String) {
+        guard let old = general.removeValue(forKey: host) else { return }
+        for sheet in old.sheets { UserStyles.remove(sheet, from: controller) }
+    }
+
+    // MARK: Rules for certain sites
+
+    /// The host is needed for the next page too.
+    func keep(_ host: String) { leftovers.remove(host) }
+
     func install(_ fixes: SiteFixes, for host: String) {
-        leftovers.remove(host)
+        keep(host)
         guard installed[host]?.fixes != fixes else { return }
         remove(host)
         guard !fixes.isEmpty else { return }

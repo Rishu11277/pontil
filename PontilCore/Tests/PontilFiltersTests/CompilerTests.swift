@@ -131,6 +131,25 @@ import Testing
         #expect(fixes(text, on: "other.com").isEmpty)
     }
 
+    @Test func namesAreKeptApart() {
+        let text = "##.ad-banner\n###ad_top\n##.a > .b\n##[href^=\"//ads.\"]\n~shop.com##.promo\n##.x, .y\nnews.com##.ad-banner\n@@||quiet.com^$generichide\n@@||calm.com/free/$ghide\n##.shown\n#@#.shown"
+        let output = FilterCompiler.compile([FilterSource(text: text, isTrusted: true)], separatesNames: true)
+        #expect(output.names == [".ad-banner", "#ad_top"])
+        #expect(output.documents.isEmpty)
+        let general = output.siteRules.filter { $0.kind == .general }
+        #expect(general.map(\.text) == [".a > .b", "[href^=\"//ads.\"]", ".promo", ".x, .y"])
+        #expect(general.map(\.hosts) == [[".a"], [SiteLookup.everyPage], [".promo"], [SiteLookup.everyPage]])
+        #expect(general.map(\.excluded) == [[], [], ["shop.com"], []])
+        #expect(fixes(text, on: "quiet.com").showsGeneral && !fixes(text, on: "news.com").showsGeneral)
+        #expect(fixes(text, on: "calm.com", url: "https://calm.com/free/").showsGeneral && !fixes(text, on: "calm.com").showsGeneral)
+        #expect(fixes(text, on: "news.com").styles == ".ad-banner{display:none!important}")
+    }
+
+    @Test(arguments: [
+        ("div.ad > a", ".ad"), ("a[href=\".x\"]#top", "#top"), (":not(.a)", nil), (".a, .b", nil), ("div[id^=\"ad\"]", nil), (".a\\:b", nil), ("x:has(.a) .b-c", ".b-c"), (".größe", nil), ("[title=\"a, .b\"] .c", ".c"),
+    ] as [(String, String?)])
+    func findsTheNameASelectorNeeds(_ selector: String, _ expected: String?) { #expect(FilterCompiler.name(in: selector) == expected) }
+
     @Test func exceptionsUndoSiteRules() {
         let text = "a.com##.ad\na.com##+js(set, x, 1)\nb.a.com#@#.ad\nb.a.com#@#+js(set, x, 1)\nc.a.com#@#+js()\n@@||d.a.com^$specifichide\n@@||e.a.com^$document"
         #expect(fixes(text, on: "a.com").calls == [["set", "x", "1"]])

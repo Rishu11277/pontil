@@ -167,6 +167,52 @@
     },
   };
 
+  // The block lists know thousands of class names and ids that belong to ads. Pontil looks up the ones this page uses,
+  // which is far quicker than trying every rule on every page.
+  if (/^https?:$/.test(location.protocol)) {
+    const seen = new Set(), texts = new Set();
+    let found = [], added = [], timer = 0;
+    const note = (name) => { if (!seen.has(name)) { seen.add(name); found.push(name); } };
+    const look = (node) => {
+      const id = node.getAttribute("id"), text = node.getAttribute("class");
+      if (id) note("#" + id);
+      if (text && !texts.has(text)) {
+        texts.add(text);
+        for (const name of text.split(/\s+/)) if (name) note("." + name);
+      }
+    };
+    const lookInside = (root) => { look(root); for (const node of root.querySelectorAll("[class],[id]")) look(node); };
+    const tell = (isFirst) => {
+      // An empty frame has nothing to hide. One with links or styles can need the rules that no name leads to.
+      if (!found.length && !(isFirst && !isTop && document.querySelector("a[href],iframe,[style]"))) return;
+      for (let start = 0; start === 0 || start < found.length; start += 20000) post({ type: "names", names: found.slice(start, start + 20000) });
+      found = [];
+    };
+    const survey = () => {
+      timer = 0;
+      const nodes = added, batch = new Set(added);
+      added = [];
+      // What sits inside another new element is found there.
+      for (const node of nodes) if (node.isConnected && !batch.has(node.parentNode)) lookInside(node);
+      tell(false);
+    };
+    const begin = () => {
+      if (document.documentElement) lookInside(document.documentElement);
+      tell(true);
+      new MutationObserver((changes) => {
+        for (const change of changes) for (const node of change.addedNodes) if (node.nodeType === 1) added.push(node);
+        if (added.length && !timer) timer = setTimeout(survey, 40);
+      }).observe(document, { childList: true, subtree: true });
+    };
+    if (document.readyState === "loading") {
+      // A long page shows its beginning before all of it has arrived.
+      const early = isTop && setInterval(() => { if (document.body) { lookInside(document.documentElement); tell(false); } }, 120);
+      document.addEventListener("DOMContentLoaded", () => { clearInterval(early); begin(); }, { once: true });
+    } else {
+      begin();
+    }
+  }
+
   if (!isTop) return;
 
   // The best icon the page offers, and whether it looks like something to read.

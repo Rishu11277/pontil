@@ -104,6 +104,9 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
             case "click": tab.window?.addFromStore(item)
             default: break
             }
+        case "names":
+            guard let names = body["names"] as? [String], names.count <= 20_000 else { return }
+            tab.hideKnown(among: names, on: frame.securityOrigin.host)
         case "pick" where frame.isMainFrame:
             tab.picked(body)
         case "field", "field-moved", "field-typed", "field-key", "field-left", "login-name", "login-submit", "card-typed":

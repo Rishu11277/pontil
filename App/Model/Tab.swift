@@ -70,6 +70,8 @@ final class Tab: NSObject, Identifiable {
     /// The block lists this page has, by their generation. Zero means none.
     @ObservationIgnored private var appliedLists = 0
     @ObservationIgnored private var fixer: PageFixer?
+    /// Whether a list says that the general hiding rules break this page.
+    @ObservationIgnored private var showsGeneral = false
     @ObservationIgnored private var snippets: PageSnippets?
     @ObservationIgnored private var isExtensionPage = false
     /// The article whose reader the person closed, so it doesn't open by itself again.
@@ -541,8 +543,27 @@ final class Tab: NSObject, Identifiable {
     func installFixes(for address: URL, top: URL?, isNewPage: Bool = true) async {
         guard let host = address.host(), let fixer else { return }
         let fixes = await Browser.shared.blocker.fixes(for: address, inside: top)
-        if top == nil, isNewPage { fixer.willOpenPage() }
+        if top == nil {
+            if isNewPage { fixer.willOpenPage() }
+            showsGeneral = fixes.showsGeneral
+            if showsGeneral { fixer.removeGeneral(host) } else { await hideGeneral(on: host, inside: host) }
+        }
         fixer.install(fixes, for: host)
+    }
+
+    private func hideGeneral(on host: String, inside top: String) async {
+        guard let fixer, !fixer.isComplete(on: host) else { return }
+        fixer.complete(await Browser.shared.blocker.general(for: host, inside: top), on: host)
+    }
+
+    /// Hides what the block lists say about the classes and ids that a page or frame uses.
+    func hideKnown(among names: [String], on host: String) {
+        guard !host.isEmpty, !showsGeneral, appliedLists > 0, let fixer, let top = (addressOnScreen ?? url)?.host() else { return }
+        let new = fixer.unknown(names, on: host)
+        Task {
+            if !new.isEmpty { fixer.hide(await Browser.shared.blocker.hidden(among: new, on: host, inside: top), on: host) }
+            await hideGeneral(on: host, inside: top)
+        }
     }
 
     func toggleBlockingForSite() {

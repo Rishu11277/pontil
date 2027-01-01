@@ -19,6 +19,8 @@ public struct CompiledFilters: Sendable {
     }
     public var documents: [Document] = []
     public var siteRules: [SiteRule] = []
+    /// Classes and ids that hide their element on any page, such as `.ad-banner`. Only filled if they are kept separate.
+    public var names: [String] = []
     /// How many filters Pontil can carry out, and how many it had to leave out.
     public var used = 0
     public var skipped = 0
@@ -35,10 +37,14 @@ public struct CompiledFilters: Sendable {
 public struct FilterCompiler {
     private let rulesPerDocument: Int
     private let keepsSkippedLines: Bool
+    /// WebKit goes through all general hiding rules for every page and every frame. With thirteen thousand of them, that
+    /// takes longer than the page itself. Nearly all need a certain class or id, so they can be looked up as pages use those.
+    private let separatesNames: Bool
 
-    public init(rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false) {
+    public init(rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false, separatesNames: Bool = false) {
         self.rulesPerDocument = rulesPerDocument
         self.keepsSkippedLines = keepsSkippedLines
+        self.separatesNames = separatesNames
     }
 
     // MARK: State
@@ -63,8 +69,8 @@ public struct FilterCompiler {
     private var generalExclusions: [String: [String]] = [:]
     private var shownEverywhere: Set<String> = []
 
-    public static func compile(_ sources: [FilterSource], rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false) -> CompiledFilters {
-        var compiler = FilterCompiler(rulesPerDocument: rulesPerDocument, keepsSkippedLines: keepsSkippedLines)
+    public static func compile(_ sources: [FilterSource], rulesPerDocument: Int = 40_000, keepsSkippedLines: Bool = false, separatesNames: Bool = false) -> CompiledFilters {
+        var compiler = FilterCompiler(rulesPerDocument: rulesPerDocument, keepsSkippedLines: keepsSkippedLines, separatesNames: separatesNames)
         for source in sources where source.text.contains("badfilter") {
             FilterText.lines(source.text) { line in
                 guard line.contains("badfilter"), let filter = NetworkFilter(line), filter.isBad else { return }
@@ -356,6 +362,7 @@ public struct FilterCompiler {
         if filter.hidesNothingGeneric {
             guard let conditions = topConditions(filter) else { return false }
             for condition in conditions { hidingExceptions.append(Self.rule("\"url-filter\":\".*\"\(condition)", "ignore-previous-rules")) }
+            _ = add(.showGeneral, address(filter), hosts)
         }
         return filter.hidesNothingSpecific ? add(.show, address(filter), hosts) : true
     }
@@ -469,6 +476,50 @@ public struct FilterCompiler {
         return result
     }
 
+    /// `.ad-banner` or `#ad-banner`, and nothing else.
+    static func isName(_ selector: String) -> Bool {
+        guard let first = selector.utf8.first, first == UInt8(ascii: ".") || first == UInt8(ascii: "#"), selector.utf8.count > 1 else { return false }
+        return selector.utf8.dropFirst().allSatisfy(isNameByte)
+    }
+
+    /// A class or id without which a selector can't find anything. `nil` if it has none, or is too unusual to tell.
+    static func name(in selector: String) -> String? {
+        let bytes = Array(selector.utf8)
+        var index = 0, depth = 0, quote: UInt8 = 0, found: String?
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == UInt8(ascii: "\\") { return nil }
+            if quote != 0 {
+                if byte == quote { quote = 0 }
+            } else if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
+                quote = byte
+            } else if byte == UInt8(ascii: "[") || byte == UInt8(ascii: "(") {
+                depth += 1
+            } else if byte == UInt8(ascii: "]") || byte == UInt8(ascii: ")") {
+                depth -= 1
+            } else if depth == 0, byte == UInt8(ascii: ",") {
+                return nil
+            } else if depth == 0, byte == UInt8(ascii: ".") || byte == UInt8(ascii: "#") {
+                var end = index + 1
+                while end < bytes.count, isNameByte(bytes[end]) { end += 1 }
+                // Letters beyond the plain ones are fine for a page, but not worth the trouble here.
+                if end == index + 1 || (end < bytes.count && bytes[end] >= 0x80) { return nil }
+                if found == nil { found = String(decoding: bytes[index..<end], as: UTF8.self) }
+                index = end
+                continue
+            }
+            index += 1
+        }
+        return found
+    }
+
+    private static func isNameByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"): true
+        default: false
+        }
+    }
+
     private static func hide(_ selector: String, _ condition: String = "") -> String {
         "{\"trigger\":{\"url-filter\":\".*\"\(condition)},\"action\":{\"type\":\"css-display-none\",\"selector\":\(FilterText.quoted(selector))}}"
     }
@@ -500,7 +551,16 @@ public struct FilterCompiler {
             group.removeAll(keepingCapacity: true)
         }
         for selector in generalSelectors where !shownEverywhere.contains(selector) {
-            guard let hosts = generalExclusions[selector] else {
+            let exclusions = generalExclusions[selector]
+            if separatesNames {
+                if exclusions == nil, Self.isName(selector) {
+                    output.names.append(selector)
+                } else {
+                    output.siteRules.append(SiteRule(kind: .general, text: selector, hosts: [Self.name(in: selector) ?? SiteLookup.everyPage], excluded: exclusions ?? []))
+                }
+                continue
+            }
+            guard let hosts = exclusions else {
                 group.append(selector)
                 if group.count == 100 { flush() }
                 continue

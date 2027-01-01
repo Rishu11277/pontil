@@ -33,6 +33,23 @@ import WebKit
         await #expect(throws: (any Error).self) { try await SiteFilterStore.open(folder.appending(path: "missing.sqlite")) }
     }
 
+    @Test func namesAreLookedUp() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = "##.ad\n###top\n##.box > a[href]\n~shop.com##.promo\n##[onclick^=\"ad\"]\n~shop.com##[src*=\"/ads/\"]"
+        let output = FilterCompiler.compile([FilterSource(text: text, isTrusted: true)], separatesNames: true)
+        let file = folder.appending(path: "sites.sqlite")
+        try await SiteFilterStore.write(output.siteRules, names: output.names, to: file)
+        let store = try await SiteFilterStore.open(file)
+        let here = SiteLookup.keys(host: "www.news.com"), shop = SiteLookup.keys(host: "www.shop.com")
+        #expect(Set(await store.hidden(among: [".ad", "#top", ".box", ".promo", ".text", ".'\""], keys: here)) == [".ad", "#top", ".box > a[href]", ".promo"])
+        #expect(await store.hidden(among: [".promo", ".text"], keys: shop).isEmpty)
+        #expect(await store.hidden(among: [], keys: here).isEmpty)
+        #expect(await store.general(keys: here) == "[onclick^=\"ad\"]{display:none!important}\n[src*=\"/ads/\"]{display:none!important}")
+        #expect(await store.general(keys: shop) == "[onclick^=\"ad\"]{display:none!important}")
+        #expect(await store.matches(here).isEmpty)
+    }
+
     @Test func ownRulesAreReadAndProblemsReported() {
         let own = OwnFilters("! A note\nshop.com##.banner\n@@||good.com^\nshop.com##.x{}y\n||ads.net^")
         #expect(own.used == 3)
@@ -52,7 +69,7 @@ import WebKit
             }
         }
         let clock = ContinuousClock(), start = clock.now
-        let output = FilterCompiler.compile(sources)
+        let output = FilterCompiler.compile(sources, separatesNames: true)
         let read = clock.now
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -62,7 +79,7 @@ import WebKit
             #expect(list != nil, "\(document.name)")
         }
         let compiled = clock.now
-        try await SiteFilterStore.write(output.siteRules, to: folder.appending(path: "sites.sqlite"))
+        try await SiteFilterStore.write(output.siteRules, names: output.names, to: folder.appending(path: "sites.sqlite"))
         print("LISTS \(output.used) used, \(output.skipped) skipped. Reading \(read - start), WebKit \(compiled - read), sites \(clock.now - compiled)")
         #expect(output.used > 80)
         #expect(output.skipped * 50 < output.used)

@@ -27,7 +27,7 @@ SITES = [
     "https://www.theguardian.com/international",
     "https://www.cnn.com/",
 ]
-PAGES = 60
+PAGES = 80
 OPENINGS = 5
 MEGABYTE = 1_048_576
 
@@ -232,15 +232,15 @@ def measure(label, browser, keep_details=False):
     if browser.home:
         # The first time, Pontil downloads and prepares its block lists. That isn't what a normal day looks like.
         (pathlib.Path(browser.home) / "Library").mkdir(parents=True, exist_ok=True)
-        if not are_lists_ready(browser.home):
-            print("    preparing the block lists...", flush=True)
-            browser.open(f"http://localhost:{PORT}/start")
-            for _ in range(150):
-                if are_lists_ready(browser.home):
-                    break
-                time.sleep(1)
-            time.sleep(6)
-            browser.quit()
+        print("    preparing the block lists...", flush=True)
+        browser.open(f"http://localhost:{PORT}/start")
+        time.sleep(14)
+        for _ in range(150):
+            if are_lists_ready(browser.home):
+                break
+            time.sleep(1)
+        time.sleep(4)
+        browser.quit()
         result["lists"] = are_lists_ready(browser.home)
     elif browser.flags:
         browser.open(f"http://localhost:{PORT}/start")
@@ -262,8 +262,16 @@ def measure(label, browser, keep_details=False):
     print("    going through pages...", flush=True)
     Site.seen.clear()
     browser.open(f"http://localhost:{PORT}/page?1")
+    watches = []
+    if keep_details:
+        # The first half is timed alone, because looking at a process slows it down. The rest shows where time goes.
+        wait_for(f"/page?{PAGES // 2}", 60)
+        family = [item for item in MAC.family(browser.pid() or 0) if item["name"] in ("Pontil", "com.apple.WebKit.WebContent", "com.apple.WebKit.Networking")]
+        watches = [subprocess.Popen(["sample", str(item["pid"]), "2", "1", "-file", str(HERE / f"{label}-pages-{item['name'].split('.')[-1]}-{item['pid']}.txt")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for item in family]
     wait_for("/finished", 120)
-    moments = [moment for moment, name in Site.seen if name.startswith("/page?")]
+    for watch in watches:
+        watch.wait(60)
+    moments = [moment for moment, name in Site.seen if name.startswith("/page?")][:PAGES // 2 if keep_details else PAGES]
     steps = [(b - a) * 1000 for a, b in zip(moments[5:], moments[6:])]
     result["pages"] = [round(step, 1) for step in steps]
     time.sleep(1)

@@ -30,6 +30,10 @@ public struct SiteRule: Sendable, Equatable {
         /// A tracking code in an address.
         case parameter
         case keepParameter
+        /// A hiding rule for any page. It is stored under a class or id that it needs, such as `.ad`, or under `everyPage`.
+        case general
+        /// Pages where the general hiding rules are off.
+        case showGeneral
     }
 
     public var kind: Kind
@@ -58,11 +62,16 @@ public struct SiteFixes: Sendable, Equatable {
     public var styles = ""
     public var smart: [String] = []
     public var calls: [[String]] = []
+    /// Whether the general hiding rules are off here.
+    public var showsGeneral = false
     public init() {}
     public var isEmpty: Bool { styles.isEmpty && smart.isEmpty && calls.isEmpty }
 }
 
 public enum SiteLookup {
+    /// The key for hiding rules that any page can need.
+    public static let everyPage = "+"
+
     /// The names under which rules for a page can be stored, for its own address and for the page around it.
     public static func keys(host: String, top: String? = nil) -> [String] {
         var keys = names(host)
@@ -93,10 +102,17 @@ public enum SiteLookup {
         return matches.filter { !$0.isExcluded && !excluded.contains($0.rule) && seen.insert($0.rule).inserted }
     }
 
+    private static let elsewhere: Set<SiteRule.Kind> = [.stop, .skip, .parameter, .keepParameter, .general]
+
     public static func fixes(from matches: [SiteMatch], url: String) -> SiteFixes {
-        let rules = applying(matches)
+        // Most of what is found is about addresses, and this runs for every frame.
+        let rules = applying(matches.filter { !elsewhere.contains($0.kind) })
         var result = SiteFixes()
-        if rules.contains(where: { $0.kind == .trust && matchesAddress($0.text, url) }) { return result }
+        if rules.contains(where: { $0.kind == .trust && matchesAddress($0.text, url) }) {
+            result.showsGeneral = true
+            return result
+        }
+        result.showsGeneral = rules.contains { $0.kind == .showGeneral && matchesAddress($0.text, url) }
         let showsAll = rules.contains { $0.kind == .show && matchesAddress($0.text, url) }
         let shown = Set(rules.lazy.filter { $0.kind == .showOne }.map(\.text))
         let unfixed = Set(rules.lazy.filter { $0.kind == .fixNothing }.map(\.text))
@@ -114,10 +130,15 @@ public enum SiteLookup {
             }
         }
         if !standIns.isEmpty { result.calls.append(["pontil-stand-ins", "[" + standIns.joined(separator: ",") + "]"]) }
-        // Each selector gets its own rule, so one that WebKit cannot read does not take the others with it.
-        result.styles = (hidden.map { $0 + "{display:none!important}" } + styles).joined(separator: "\n")
+        result.styles = ((hidden.isEmpty ? [] : [Self.styles(hiding: hidden)]) + styles).joined(separator: "\n")
         return result
     }
+
+    /// The selectors of the general hiding rules among these.
+    public static func general(from matches: [SiteMatch]) -> [String] { applying(matches).filter { $0.kind == .general }.map(\.text) }
+
+    /// Each selector gets its own rule, so one that WebKit cannot read does not take the others with it.
+    public static func styles(hiding selectors: [String]) -> String { selectors.map { $0 + "{display:none!important}" }.joined(separator: "\n") }
 
     /// A few hundred expressions are checked for every page, so they are only read once. `NSCache` is safe to share.
     nonisolated(unsafe) private static let expressions = NSCache<NSString, NSRegularExpression>()

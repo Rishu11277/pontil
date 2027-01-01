@@ -23,6 +23,7 @@ final class ContentBlocker {
     @ObservationIgnored private var ownLists: [WKContentRuleList] = []
     @ObservationIgnored private var sites: SiteFilterStore?
     @ObservationIgnored private var own = OwnFilters("")
+    @ObservationIgnored private var recent: [String: [SiteMatch]] = [:]
     /// Counts up whenever the rules change, so open pages know that theirs are old.
     @ObservationIgnored private(set) var generation = 0
     @ObservationIgnored private let folder: URL
@@ -62,7 +63,7 @@ final class ContentBlocker {
         var counts: [String: Int]?
     }
     /// Raise this when the engine changes, so existing lists are prepared again.
-    private static let engine = 3
+    private static let engine = 4
     @ObservationIgnored private var manifest = Manifest()
     private var manifestFile: URL { folder.appending(path: "Lists.json") }
     private func file(_ list: FilterList) -> URL { folder.appending(path: "\(list.id).txt") }
@@ -281,8 +282,8 @@ final class ContentBlocker {
             names.append("baseline")
         }
         sources.append(FilterSource(text: exceptions, isTrusted: true))
-        let output = FilterCompiler.compile(sources)
-        guard (try? await SiteFilterStore.write(output.siteRules, to: siteFile)) != nil else { return nil }
+        let output = FilterCompiler.compile(sources, separatesNames: true)
+        guard (try? await SiteFilterStore.write(output.siteRules, names: output.names, to: siteFile)) != nil else { return nil }
         let digests = output.documents.map { SHA256.hash(data: Data($0.json.utf8)).map { String(format: "%02x", $0) }.joined() }
         // The person's own exceptions come last and have no name here. They count with their own rules.
         let counts = Dictionary(zip(names, output.usedBySource), uniquingKeysWith: +)
@@ -339,6 +340,7 @@ final class ContentBlocker {
 
     private func rulesChanged() {
         generation += 1
+        recent = [:]
         refreshPages()
     }
 
@@ -362,14 +364,36 @@ final class ContentBlocker {
     /// What Pontil has to do inside a page or frame.
     func fixes(for url: URL, inside top: URL?) async -> SiteFixes {
         guard let host = url.host() else { return SiteFixes() }
-        let keys = SiteLookup.keys(host: host, top: top?.host())
-        return SiteLookup.fixes(from: own.matches(keys) + (await sites?.matches(keys) ?? []), url: url.absoluteString)
+        return SiteLookup.fixes(from: await rules(for: host, inside: top?.host()), url: url.absoluteString)
+    }
+
+    /// What to hide on a page or frame that uses these classes and ids.
+    func hidden(among names: [String], on host: String, inside top: String) async -> [String] {
+        await sites?.hidden(among: names, keys: Self.keys(host, top)) ?? []
+    }
+
+    /// The hiding rules for any page that need no certain class or id.
+    func general(for host: String, inside top: String) async -> String { await sites?.general(keys: Self.keys(host, top)) ?? "" }
+
+    /// An exception for a page also counts for the frames in it.
+    private static func keys(_ host: String, _ top: String) -> [String] {
+        host == top ? SiteLookup.keys(host: host) : SiteLookup.keys(host: host, top: top) + SiteLookup.keys(host: top)
+    }
+
+    /// A page asks for these twice, and its frames often once more.
+    private func rules(for host: String, inside top: String? = nil) async -> [SiteMatch] {
+        let name = "\(host) \(top ?? host)", now = generation
+        if let known = recent[name] { return known }
+        let keys = SiteLookup.keys(host: host, top: top)
+        let found = own.matches(keys) + (await sites?.matches(keys) ?? [])
+        if recent.count > 30 { recent = [:] }
+        if now == generation { recent[name] = found }
+        return found
     }
 
     /// Whether a page should open, stay closed, or make way for the address it leads to.
     func verdict(for url: URL) async -> SiteLookup.Verdict {
         guard let host = url.host() else { return .open }
-        let keys = SiteLookup.keys(host: host)
-        return SiteLookup.verdict(from: own.matches(keys) + (await sites?.matches(keys) ?? []), url: url)
+        return SiteLookup.verdict(from: await rules(for: host), url: url)
     }
 }
