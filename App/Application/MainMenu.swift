@@ -64,8 +64,8 @@ enum MainMenu {
     static func install(isComplete: Bool = true) {
         let bar = NSMenu()
         // macOS knows the Edit menu by its name, so the empty one has an invisible character in it.
-        let edit = isComplete ? edit : NSMenu(title: "Edit\u{200B}")
-        for menu in [application, file, edit, view, history, bookmarks, tabs, windowMenu, help] {
+        let editing: NSMenu = isComplete ? edit : NSMenu(title: "Edit\u{200B}")
+        for menu in [application, file, editing, view, history, bookmarks, tabs, windowMenu, help] {
             let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu
             bar.addItem(item)
