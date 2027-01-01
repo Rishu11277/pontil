@@ -20,7 +20,7 @@ struct LinkRuleSettings: View {
     }
 
     private var tryOut: some View {
-        SettingRow("Try a link", answer) { TextField("https://github.com/pontil", text: $trial).field().frame(width: 280).autocorrectionDisabled().accessibilityLabel("Link to try") }
+        SettingRow("Try a link", answer) { TextField(String("https://github.com/pontil"), text: $trial).field().frame(width: 280).autocorrectionDisabled().accessibilityLabel("Link to try") }
     }
 
     private var answer: String {

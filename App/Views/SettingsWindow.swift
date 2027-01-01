@@ -259,7 +259,8 @@ private struct GeneralSettings: View {
                 SettingRow("Search engine") { Choice("Search engine", $browser.settings.searchEngine, SearchEngine.allCases) { $0.name } }
                 if engine == .custom {
                     SettingRow("Search address", SearchEngine.customURL(browser.settings.customSearch, for: "x") == nil ? "Put %s where the search words go. Until then, Pontil uses Brave Search." : nil) {
-                        TextField("https://example.com/search?q=%s", text: $browser.settings.customSearch).field().frame(width: 280)
+                        // As plain text. Otherwise SwiftUI draws the example as a blue link.
+                        TextField(String("https://example.com/search?q=%s"), text: $browser.settings.customSearch).field().frame(width: 280)
                     }
                 } else {
                     SwitchRow("Suggestions while typing", "Sends what you type to \(engine.name), but never from private windows", isOn: $browser.settings.showsSuggestions)
