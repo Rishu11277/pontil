@@ -2,12 +2,13 @@ import PontilCore
 import SwiftUI
 
 enum LibrarySection: String, CaseIterable, Identifiable {
-    case history, bookmarks, downloads, macs
+    case history, bookmarks, reading, downloads, macs
     var id: Self { self }
     var title: String {
         switch self {
         case .history: "History"
         case .bookmarks: "Bookmarks"
+        case .reading: "Reading List"
         case .downloads: "Downloads"
         case .macs: "Other Macs"
         }
@@ -36,6 +37,7 @@ struct LibraryView: View {
                 switch section {
                 case .history: HistoryList(window: window, query: query)
                 case .bookmarks: BookmarkList(window: window, query: query)
+                case .reading: ReadingList(window: window, query: query)
                 case .downloads: DownloadList(window: window, query: query)
                 case .macs: MacList(window: window, query: query)
                 }
@@ -57,6 +59,8 @@ private struct PageRow: View {
     let title: String
     let detail: String
     var trailing = ""
+    /// More for the menu that opens on the row.
+    var extras: [(name: String, run: () -> Void)] = []
     let open: (OpenTarget) -> Void
     let delete: (() -> Void)?
 
@@ -80,6 +84,7 @@ private struct PageRow: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(icon.absoluteString, forType: .string)
             }
+            ForEach(extras, id: \.name) { extra in Button(extra.name, action: extra.run) }
             if let delete {
                 Divider()
                 Button("Delete", role: .destructive, action: delete)
@@ -177,6 +182,58 @@ private struct BookmarkList: View {
                 .padding(.horizontal, Theme.margin).padding(.bottom, 24)
             }
         }
+    }
+}
+
+private struct ReadingList: View {
+    let window: WindowModel
+    let query: String
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let found = browser.savedPages.filter { page in
+            query.isEmpty || [page.title, page.url.absoluteString].contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+        if found.isEmpty {
+            Notice(
+                symbol: "book", title: query.isEmpty ? "Nothing to read yet" : "No matches",
+                text: query.isEmpty ? "Press \(Command.saveForLater.combo?.symbols ?? "⌥⌘S") on a page to read it later, even without a connection." : "Try fewer or different words.")
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    group("To Read", found.filter { !$0.isRead })
+                    group("Read", found.filter(\.isRead))
+                }
+                .padding(.horizontal, Theme.margin).padding(.bottom, 24)
+            }
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ pages: [SavedPage]) -> some View {
+        if !pages.isEmpty {
+            GroupTitle(title)
+            ForEach(pages) { page in
+                let hasCopy = browser.copies.ids.contains(page.id)
+                PageRow(icon: page.url, title: page.title, detail: page.url.displayHost, trailing: hasCopy ? "Offline" : "", extras: extras(page, hasCopy)) { target in
+                    window.open(page.url, in: target)
+                    browser.mark(page, isRead: true)
+                } delete: {
+                    browser.remove(page)
+                }
+            }
+        }
+    }
+
+    private func extras(_ page: SavedPage, _ hasCopy: Bool) -> [(name: String, run: () -> Void)] {
+        var items: [(name: String, run: () -> Void)] = [(page.isRead ? "Mark as Unread" : "Mark as Read", { browser.mark(page, isRead: !page.isRead) })]
+        if hasCopy {
+            items.append(("Open the Saved Copy", {
+                let tab = window.open(page.url, in: .newTab)
+                browser.mark(page, isRead: true)
+                Task { await tab.openSavedCopy() }
+            }))
+        }
+        return items
     }
 }
 

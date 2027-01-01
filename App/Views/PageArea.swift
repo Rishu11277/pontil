@@ -124,6 +124,11 @@ struct FailureView: View {
     let tab: Tab
     let failure: PageFailure
 
+    private var hasCopy: Bool {
+        guard [.offline, .dropped, .notFound, .refused, .timedOut].contains(failure.kind), let page = Browser.shared.savedPage(failure.url) else { return false }
+        return Browser.shared.copies.ids.contains(page.id)
+    }
+
     private var content: (symbol: String, title: String, advice: String) {
         let host = failure.url?.displayHost ?? "This page"
         return switch failure.kind {
@@ -145,6 +150,7 @@ struct FailureView: View {
                 Button(tab.canGoBack ? "Go Back" : "Close Tab") { tab.canGoBack ? tab.goBack() : tab.window?.close(tab) }.buttonStyle(.main).keyboardShortcut(.defaultAction)
             } else {
                 Button("Try Again") { tab.reload() }.buttonStyle(.main).keyboardShortcut(.defaultAction)
+                if hasCopy { Button("Read the Saved Copy") { Task { await tab.openSavedCopy() } }.buttonStyle(.standard) }
                 if tab.canGoBack { Button("Go Back") { tab.goBack() }.buttonStyle(.standard) }
             }
             if failure.kind == .blocked, let host = failure.url?.host() {

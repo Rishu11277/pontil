@@ -45,7 +45,7 @@ struct NavigationButtons: View {
         let tab = window.currentTab
         Button("Back", systemImage: "chevron.left") { tab?.goBack() }.disabled(tab?.canGoBack != true).help(Command.back.hint("Back"))
         Button("Forward", systemImage: "chevron.right") { tab?.goForward() }.disabled(tab?.canGoForward != true).help(Command.forward.hint("Forward"))
-        if let tab, tab.isLoading {
+        if let tab, tab.showsLoading {
             Button("Stop", systemImage: "xmark") { tab.stop() }.help(Command.stop.hint("Stop"))
         } else {
             Button("Reload", systemImage: "arrow.clockwise") { tab?.reload() }.disabled(tab?.url == nil).help(Command.reload.hint("Reload"))
@@ -105,7 +105,7 @@ struct AddressField: View {
         }
         .frame(height: Theme.control).rowBackground(isChosen: true)
         .overlay(alignment: .bottom) {
-            if let tab, tab.isLoading, typing == nil { LoadingLine(progress: tab.progress).padding(.horizontal, Theme.inset) }
+            if let tab, tab.showsLoading, typing == nil { LoadingLine(progress: tab.progress).padding(.horizontal, Theme.inset) }
         }
         .clipShape(.rect(cornerRadius: Theme.controlRadius))
         .typingRing(isActive: typing != nil, radius: Theme.controlRadius)
@@ -352,7 +352,7 @@ struct TabRow: View {
         let isCurrent = tab === window.currentTab
         HStack(spacing: Theme.inset) {
             ZStack {
-                if tab.isLoading, tab.icon == nil { ProgressView().controlSize(.small).scaleEffect(0.7) } else { SiteIcon(image: tab.icon, title: tab.host) }
+                if tab.showsLoading, tab.icon == nil { ProgressView().controlSize(.small).scaleEffect(0.7) } else { SiteIcon(image: tab.icon, title: tab.host) }
             }
             .frame(width: 16, height: 16).opacity(tab.isAsleep ? 0.55 : 1)
             if tab.isCapturing { Image(systemName: "record.circle").foregroundStyle(Careful()).help("Using your camera or microphone") }

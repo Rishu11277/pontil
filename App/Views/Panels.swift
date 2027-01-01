@@ -46,13 +46,18 @@ struct PageControls: View {
             if !tab.isPrivate, tab.url?.isWeb == true { SiteControls(tab: tab) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
                 action(tab.isBookmarked ? "Saved" : "Bookmark", tab.isBookmarked ? "bookmark.fill" : "bookmark") { window.toggleBookmark() }
+                let isSaved = browser.savedPage(tab.url) != nil
+                action(isSaved ? "In List" : "Later", isSaved ? "book.fill" : "book") { tab.toggleSaved() }
                 action("Copy Link", "link") { window.copyLink() }
                 action("Share", "square.and.arrow.up") { window.share() }
                 action("Reader", "text.page") { tab.toggleReader() }
+                action(tab.translation?.isOn == true ? "Original" : "Translate", "character.bubble") { tab.translate() }
                 action("Pop Out", "pip.enter") { tab.togglePictureInPicture() }
                 action("Ask", "sparkles") { if !window.isAssistantVisible { window.toggleAssistant() } }
+                action("Capture", "camera.viewfinder") { tab.startCapturing() }
                 action("PDF", "arrow.down.doc") { tab.exportPDF() }
                 action("Print", "printer") { tab.printPage() }
+                action("Find", "magnifyingglass") { window.showFind() }
             }
         }
         .padding(16).frame(width: 320).tint(window.tint)

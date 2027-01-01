@@ -17,6 +17,8 @@ final class Browser {
     private(set) var spaces: [Space] = []
     private(set) var pins: [Pin] = []
     private(set) var bookmarks: [Bookmark] = []
+    /// Pages to read later, the newest first.
+    private(set) var savedPages: [SavedPage] = []
     /// The person's own styles and scripts.
     private(set) var snippets: [Snippet] = []
     private(set) var otherMacs: [DeviceTabs] = []
@@ -32,6 +34,7 @@ final class Browser {
     let icons: IconStore
     let extensions: ExtensionManager
     let passwords: PasswordVault
+    let copies: PageCopies
     let sync: SyncService
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -60,12 +63,14 @@ final class Browser {
         self.sync = sync
         extensions = ExtensionManager(
             folder: folder.appending(path: "Extensions", directoryHint: .isDirectory), database: database, changed: { sync.changed() })
+        copies = PageCopies(folder: folder.appending(path: "Reading", directoryHint: .isDirectory))
         passwords = PasswordVault(database: database, keeper: keeper, changed: { sync.changed() })
     }
 
     // MARK: Life cycle
 
     func start() async {
+        blocker.open()
         await reload(Set(RecordKind.allCases))
         if spaces.isEmpty {
             // Fixed identifiers, so two new Macs that sign in to one account share these instead of doubling them.
@@ -326,6 +331,13 @@ final class Browser {
             bookmarks = loaded.sorted { $0.createdAt > $1.createdAt }
             bookmarkedURLs = Set(bookmarks.map(\.url))
         }
+        if kinds.contains(.reading) {
+            let loaded: [SavedPage] = (try? await database.load(.reading)) ?? []
+            savedPages = loaded.sorted { $0.savedAt > $1.savedAt }
+            // Another Mac may have removed a page that has a copy here.
+            let known = Set(loaded.map(\.id))
+            for id in copies.ids where !known.contains(id) { copies.remove(id) }
+        }
         if kinds.contains(.snippet) {
             let loaded: [Snippet] = (try? await database.load(.snippet)) ?? []
             snippets = Self.sorted(loaded)
@@ -476,6 +488,36 @@ final class Browser {
         bookmarks.removeAll { $0.id == bookmark.id }
         if !bookmarks.contains(where: { $0.url == bookmark.url }) { bookmarkedURLs.remove(bookmark.url) }
         write { try await $0.remove(kind: .bookmark, id: bookmark.id.uuidString) }
+    }
+
+    // MARK: Reading list
+
+    func savedPage(_ url: URL?) -> SavedPage? {
+        guard let url else { return nil }
+        let key = SavedPage.key(url)
+        return savedPages.first { SavedPage.key($0.url) == key }
+    }
+
+    @discardableResult
+    func saveForLater(url: URL, title: String) -> SavedPage {
+        if let page = savedPage(url) { return page }
+        let page = SavedPage(url: url, title: title)
+        savedPages.insert(page, at: 0)
+        write { try await $0.save(page, kind: .reading, id: page.id.uuidString) }
+        return page
+    }
+
+    func mark(_ page: SavedPage, isRead: Bool) {
+        guard let index = savedPages.firstIndex(where: { $0.id == page.id }), savedPages[index].isRead != isRead else { return }
+        savedPages[index].isRead = isRead
+        let changed = savedPages[index]
+        write { try await $0.save(changed, kind: .reading, id: changed.id.uuidString) }
+    }
+
+    func remove(_ page: SavedPage) {
+        savedPages.removeAll { $0.id == page.id }
+        copies.remove(page.id)
+        write { try await $0.remove(kind: .reading, id: page.id.uuidString) }
     }
 
     // MARK: Styles and scripts

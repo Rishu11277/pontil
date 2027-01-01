@@ -102,7 +102,11 @@ struct RootView: View {
             if !window.isPrivate, let tab = window.currentTab, let item = tab.storeOffer, StoreItem(page: tab.url) == item {
                 StoreOffer(window: window, item: item).transition(.move(edge: .top).combined(with: .opacity))
             }
+            if let tab = window.currentTab, let translation = tab.translation, TranslationCard.isNeeded(translation) {
+                TranslationCard(tab: tab, translation: translation).id(tab.id).transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
+        .animation(Theme.quick, value: window.currentTab?.translation?.state)
         .animation(Theme.quick, value: window.currentTab?.picking == nil)
         .animation(Theme.quick, value: window.currentTab?.storeOffer)
         .padding(16).padding(insets)
@@ -117,6 +121,11 @@ struct RootView: View {
 
         if let tab = window.currentTab, let picking = tab.picking {
             PickerBar(tab: tab, picking: picking)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(16).padding(insets)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        if let tab = window.currentTab, let capturing = tab.capturing {
+            CaptureBar(tab: tab, capturing: capturing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(16).padding(insets)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }

@@ -10,6 +10,8 @@ final class IconStore {
     /// The names of the icons on disk, so looking for a missing one costs nothing.
     private var files: Set<String>
     @ObservationIgnored private var siteIcons: [String: Data] = [:]
+    /// What each part of a site offered last, so its next page doesn't fetch the same icon again.
+    @ObservationIgnored private var offers: [String: [URL]] = [:]
     @ObservationIgnored private let memory = NSCache<NSString, NSImage>()
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let session: URLSession
@@ -47,10 +49,17 @@ final class IconStore {
     }
 
     func fetch(_ candidates: [URL], for page: URL, remember: Bool) async -> NSImage? {
+        let place = section(of: page) ?? page.displayHost
+        if offers[place] == candidates { return cached(page) }
+        if offers.count > 500 { offers = [:] }
+        offers[place] = candidates
         var urls = candidates
         if let fallback = URL(string: "/favicon.ico", relativeTo: page)?.absoluteURL { urls.append(fallback) }
         for url in urls {
-            guard let data = await load(url), let small = await Self.shrink(data), let image = NSImage(data: small) else { continue }
+            let (loaded, hasAnswer) = await load(url)
+            // Without a connection, the next page may have more luck.
+            if !hasAnswer { offers[place] = nil }
+            guard let data = loaded, let small = await Self.shrink(data), let image = NSImage(data: small) else { continue }
             if remember { await keep(image, small, for: page) }
             return image
         }
@@ -80,16 +89,17 @@ final class IconStore {
         memory.removeAllObjects()
         files = []
         siteIcons = [:]
+        offers = [:]
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
-    private func load(_ url: URL) async -> Data? {
-        if url.scheme == "data" { return try? Data(contentsOf: url) }
-        guard url.isWeb, let (data, response) = try? await session.data(from: url),
-            (response as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? true, data.count < 2_000_000
-        else { return nil }
-        return data
+    private func load(_ url: URL) async -> (data: Data?, hasAnswer: Bool) {
+        if url.scheme == "data" { return (try? Data(contentsOf: url), true) }
+        guard url.isWeb else { return (nil, true) }
+        guard let (data, response) = try? await session.data(from: url) else { return (nil, false) }
+        let isThere = (response as? HTTPURLResponse).map { $0.statusCode == 200 } ?? true
+        return (isThere && data.count < 2_000_000 ? data : nil, true)
     }
 
     private func name(_ key: String) -> String {

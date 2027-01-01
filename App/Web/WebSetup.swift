@@ -85,6 +85,7 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
         case "page" where frame.isMainFrame:
             tab.isReadable = body["isReadable"] as? Bool ?? false
             tab.offerIcons((body["icons"] as? [String] ?? []).compactMap { URL(string: $0) })
+            tab.considerTranslation(sample: body["sample"] as? String ?? "", declared: body["language"] as? String ?? "")
         case "blocked-file":
             guard let name = body["name"] as? String, let id = body["id"] as? String, let view = message.webView else { return }
             Task {
@@ -106,7 +107,9 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
             }
         case "names":
             guard let names = body["names"] as? [String], names.count <= 20_000 else { return }
-            tab.hideKnown(among: names, on: frame.securityOrigin.host)
+            tab.hideKnown(among: names, isFrame: !frame.isMainFrame, on: frame.securityOrigin.host)
+        case "shot" where frame.isMainFrame: tab.captured(body)
+        case "translate-more" where frame.isMainFrame: tab.translation?.more()
         case "pick" where frame.isMainFrame:
             tab.picked(body)
         case "field", "field-moved", "field-typed", "field-key", "field-left", "login-name", "login-submit", "card-typed":

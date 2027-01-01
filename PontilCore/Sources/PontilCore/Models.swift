@@ -3,7 +3,7 @@ import Foundation
 
 /// The kinds of data that live in the local store and travel through encrypted sync.
 public enum RecordKind: String, Codable, Sendable, CaseIterable {
-    case space, pin, bookmark, history, settings, deviceTabs, login, extensionInfo, extensionPart, passkey, card, address, note, snippet
+    case space, pin, bookmark, history, settings, deviceTabs, login, extensionInfo, extensionPart, passkey, card, address, note, snippet, reading
 
     /// Kinds that are also encrypted inside the local database.
     public var isSensitive: Bool { [.login, .passkey, .card, .address, .note].contains(self) }
@@ -66,6 +66,26 @@ public struct Bookmark: Codable, Identifiable, Sendable, Hashable {
         self.folder = folder
         self.createdAt = createdAt
     }
+}
+
+/// A page to read later. The copy for reading it offline stays on the Mac that made it.
+public struct SavedPage: Codable, Identifiable, Sendable, Hashable {
+    public var id: UUID
+    public var url: URL
+    public var title: String
+    public var savedAt: Date
+    public var isRead: Bool
+
+    public init(id: UUID = UUID(), url: URL, title: String, savedAt: Date = .now, isRead: Bool = false) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.savedAt = savedAt
+        self.isRead = isRead
+    }
+
+    /// The same page, whatever part of it the address points at.
+    public static func key(_ url: URL) -> String { String(url.absoluteString.prefix { $0 != "#" }) }
 }
 
 public struct HistoryEntry: Codable, Identifiable, Sendable, Hashable {

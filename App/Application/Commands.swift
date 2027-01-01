@@ -57,8 +57,8 @@ enum Command: String, CaseIterable, Identifiable {
     case newTab, openAddress, reopenTab, closeTab, duplicateTab, nextTab, previousTab, muteTab, sleepOthers
     case newWindow, newPrivateWindow, closeWindow, toggleSidebar, togglePlacement, showActivity
     case back, forward, reload, hardReload, stop, find, findNext, findPrevious
-    case reader, pictureInPicture, assistant, hideElement, zoomIn, zoomOut, actualSize, print, savePDF, inspector
-    case copyLink, bookmark, pin, showBookmarks, showHistory, showDownloads
+    case reader, translate, pictureInPicture, assistant, hideElement, screenshot, zoomIn, zoomOut, actualSize, print, savePDF, inspector
+    case copyLink, bookmark, pin, saveForLater, showBookmarks, showReadingList, showHistory, showDownloads
     case split, separateSplit, nextSpace, previousSpace, newSpace
     case showPasswords, settings
 
@@ -70,9 +70,9 @@ enum Command: String, CaseIterable, Identifiable {
         switch self {
         case .newTab, .openAddress, .reopenTab, .closeTab, .duplicateTab, .nextTab, .previousTab, .muteTab, .sleepOthers: .tabs
         case .newWindow, .newPrivateWindow, .closeWindow, .toggleSidebar, .togglePlacement, .showPasswords, .showActivity, .settings: .windows
-        case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious, .reader, .pictureInPicture, .assistant, .hideElement,
+        case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious, .reader, .translate, .pictureInPicture, .assistant, .hideElement, .screenshot,
             .zoomIn, .zoomOut, .actualSize, .print, .savePDF, .inspector: .page
-        case .copyLink, .bookmark, .pin, .showBookmarks, .showHistory, .showDownloads: .library
+        case .copyLink, .bookmark, .pin, .saveForLater, .showBookmarks, .showReadingList, .showHistory, .showDownloads: .library
         case .split, .separateSplit, .nextSpace, .previousSpace, .newSpace: .spaces
         }
     }
@@ -103,9 +103,11 @@ enum Command: String, CaseIterable, Identifiable {
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
         case .reader: "Reader"
+        case .translate: "Translate Page"
         case .pictureInPicture: "Picture in Picture"
         case .assistant: "Assistant"
         case .hideElement: "Hide Something on This Page"
+        case .screenshot: "Take a Screenshot"
         case .zoomIn: "Zoom In"
         case .zoomOut: "Zoom Out"
         case .actualSize: "Actual Size"
@@ -115,7 +117,9 @@ enum Command: String, CaseIterable, Identifiable {
         case .copyLink: "Copy Link"
         case .bookmark: "Bookmark This Page"
         case .pin: "Pin This Page"
+        case .saveForLater: "Save for Later"
         case .showBookmarks: "Show Bookmarks"
+        case .showReadingList: "Show Reading List"
         case .showHistory: "Show History"
         case .showDownloads: "Show Downloads"
         case .split: "Split With Another Tab"
@@ -151,9 +155,11 @@ enum Command: String, CaseIterable, Identifiable {
         case .findNext: .init("g")
         case .findPrevious: .init("g", [.command, .shift])
         case .reader: .init("r", [.command, .shift])
+        case .translate: .init("t", [.command, .option])
         case .pictureInPicture: .init("p", [.command, .option])
         case .assistant: .init("a", [.command, .shift])
         case .hideElement: .init("h", [.command, .shift])
+        case .screenshot: .init("s", [.command, .shift])
         case .zoomIn: .init("+")
         case .zoomOut: .init("-")
         case .actualSize: .init("0")
@@ -162,7 +168,9 @@ enum Command: String, CaseIterable, Identifiable {
         case .copyLink: .init("c", [.command, .shift])
         case .bookmark: .init("d")
         case .pin: .init("d", [.command, .shift])
+        case .saveForLater: .init("s", [.command, .option])
         case .showBookmarks: .init("b", [.command, .option])
+        case .showReadingList: .init("l", [.command, .shift])
         case .showHistory: .init("y")
         case .showDownloads: .init("j", [.command, .shift])
         case .split: .init("\\")

@@ -34,11 +34,16 @@ final class Tab: NSObject, Identifiable {
     private(set) var url: URL?
     var title: String
     var icon: NSImage?
-    private(set) var isLoading = false
+    /// Views show `showsLoading` instead. Drawing the window again for every page would slow down the page itself.
+    @ObservationIgnored private(set) var isLoading = false
+    /// Whether a page takes long enough that it is worth showing.
+    private(set) var showsLoading = false
     private(set) var progress = 0.0
+    @ObservationIgnored private var loadingTask: Task<Void, Never>?
     private var hasEarlierPage = false
     private(set) var canGoForward = false
-    private(set) var isSecure = false
+    /// Whether an encrypted page loaded something that isn't.
+    private var hasExposedParts = false
     private(set) var isPlaying = false
     private(set) var isCapturing = false
     private(set) var pageColor: NSColor?
@@ -52,6 +57,15 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored private var blockedURLs: Set<URL> = []
     /// Set while the person points at something to hide.
     private(set) var picking: Picking?
+    /// Set while the person chooses what a screenshot should show.
+    var capturing: Capturing?
+    /// The translation of this page, offered or under way.
+    var translation: PageTranslation?
+    /// The site and language that the person last read in translation here.
+    @ObservationIgnored var lastTranslation: (host: String, language: String)?
+    /// Whether the page is the copy from the reading list. Its scripts stay off, because they have nobody to talk to.
+    private(set) var isSavedCopy = false
+    @ObservationIgnored private(set) var opensSavedCopy = false
     /// The rule for what was hidden last, so that it can be undone.
     private(set) var lastHidden: String?
     /// The extension to offer, on a store page whose own button Pontil could not take over.
@@ -146,7 +160,7 @@ final class Tab: NSObject, Identifiable {
     /// Whether others on the network could read or change this page.
     var isExposed: Bool {
         guard let url, url.isWeb, !isLocal, failure == nil else { return false }
-        return url.scheme == "http" || PageCoordinator.hasAccepted(url.host()) || (!isSecure && !isLoading && webView != nil)
+        return url.scheme == "http" || PageCoordinator.hasAccepted(url.host()) || hasExposedParts
     }
 
     // MARK: Life cycle
@@ -245,13 +259,16 @@ final class Tab: NSObject, Identifiable {
         webView?.removeFromSuperview()
         webView?.tab = nil
         webView = nil
-        isLoading = false
+        loadingChanged(false)
+        hasExposedParts = false
         isPlaying = false
         isCapturing = false
         appliedLists = 0
         fixer = nil
         snippets = nil
         picking = nil
+        capturing = nil
+        dismissTranslation()
         hoveredLink = nil
         reader = nil
         vault.end()
@@ -269,11 +286,14 @@ final class Tab: NSObject, Identifiable {
         }
         watch(\.url) { tab, view in tab.urlChanged(view.url) }
         watch(\.title) { tab, view in tab.titleChanged(view.title ?? "") }
-        watch(\.isLoading) { $0.isLoading = $1.isLoading }
-        watch(\.estimatedProgress) { $0.progress = $1.estimatedProgress }
-        watch(\.canGoBack) { $0.hasEarlierPage = $1.canGoBack }
-        watch(\.canGoForward) { $0.canGoForward = $1.canGoForward }
-        watch(\.hasOnlySecureContent) { $0.isSecure = $1.hasOnlySecureContent }
+        watch(\.isLoading) { tab, view in
+            tab.loadingChanged(view.isLoading)
+            tab.checkParts(view)
+        }
+        watch(\.estimatedProgress) { if $0.showsLoading { $0.progress = $1.estimatedProgress } }
+        watch(\.canGoBack) { if $0.hasEarlierPage != $1.canGoBack { $0.hasEarlierPage = $1.canGoBack } }
+        watch(\.canGoForward) { if $0.canGoForward != $1.canGoForward { $0.canGoForward = $1.canGoForward } }
+        watch(\.hasOnlySecureContent) { $0.checkParts($1) }
         watch(\.themeColor) { $0.pageColor = $1.themeColor }
         watch(\.cameraCaptureState) { $0.isCapturing = $1.cameraCaptureState != .none || $1.microphoneCaptureState != .none }
         watch(\.microphoneCaptureState) { $0.isCapturing = $1.cameraCaptureState != .none || $1.microphoneCaptureState != .none }
@@ -282,6 +302,30 @@ final class Tab: NSObject, Identifiable {
                 self?.isPlaying = (view?.value(forKey: "_isPlayingAudio") as? Bool) ?? false
             }
         }
+    }
+
+    private func loadingChanged(_ new: Bool) {
+        guard new != isLoading else { return }
+        isLoading = new
+        loadingTask?.cancel()
+        loadingTask = nil
+        guard new else {
+            if showsLoading { showsLoading = false }
+            return
+        }
+        loadingTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled, let self, isLoading else { return }
+            progress = webView?.estimatedProgress ?? 0
+            showsLoading = true
+        }
+    }
+
+    /// While a page loads, WebKit doesn't know yet.
+    private func checkParts(_ view: WKWebView) {
+        guard !view.isLoading else { return }
+        let isExposed = view.url?.scheme == "https" && !view.hasOnlySecureContent
+        if hasExposedParts != isExposed { hasExposedParts = isExposed }
     }
 
     /// The address of the page on screen. WebKit's own `url` already names the next page while that is still loading.
@@ -329,6 +373,10 @@ final class Tab: NSObject, Identifiable {
         blocked = [:]
         blockedURLs = []
         picking = nil
+        capturing = nil
+        dismissTranslation()
+        isSavedCopy = opensSavedCopy
+        opensSavedCopy = false
         fixer?.didOpenPage()
         reader = nil
         if let new = webView?.url { arrive(at: new) }
@@ -344,10 +392,13 @@ final class Tab: NSObject, Identifiable {
         recordVisit()
         Browser.shared.extensions.didChange(tab: self, [.loading])
         vault.pageFinished()
+        keepCopyIfSaved()
     }
 
     func didFail(_ new: PageFailure) {
+        opensSavedCopy = false
         failure = new
+        if new.kind == .offline { Task { await openSavedCopy(isAutomatic: true) } }
         guard let address = new.url, address != url else { return }
         url = address
         loadIcon()
@@ -375,6 +426,44 @@ final class Tab: NSObject, Identifiable {
         Browser.shared.recordVisit(url, title: title)
     }
 
+    // MARK: Reading list
+
+    func toggleSaved() {
+        guard let url, url.isWeb else { return }
+        if let page = Browser.shared.savedPage(url) {
+            Browser.shared.remove(page)
+            window?.show(.init(symbol: "book", text: "Removed from the reading list"))
+        } else {
+            Browser.shared.saveForLater(url: url, title: displayTitle)
+            window?.show(.init(symbol: "book.fill", text: "Saved for later"))
+            keepCopyIfSaved()
+        }
+    }
+
+    /// Makes the copy for reading offline, now or when a page that another Mac saved is opened here.
+    private func keepCopyIfSaved() {
+        guard !isPrivate, !isSavedCopy, failure == nil, !isLoading, let webView, let page = Browser.shared.savedPage(url), !Browser.shared.copies.ids.contains(page.id) else { return }
+        Task {
+            _ = await call("await pontil.loadPictures()")
+            guard self.webView === webView, SavedPage.key(page.url) == url.map(SavedPage.key) else { return }
+            await Browser.shared.copies.keep(webView, as: page.id)
+        }
+    }
+
+    /// Shows the copy of this page from the reading list.
+    @discardableResult
+    func openSavedCopy(isAutomatic: Bool = false) async -> Bool {
+        guard let page = Browser.shared.savedPage(failure?.url ?? url), let data = await Browser.shared.copies.read(page.id), !isAutomatic || failure?.kind == .offline else { return false }
+        if webView == nil { wake() }
+        guard let webView else { return false }
+        failure = nil
+        opensSavedCopy = true
+        url = page.url
+        webView.load(data, mimeType: "application/x-webarchive", characterEncodingName: "utf-8", baseURL: page.url)
+        window?.show(.init(symbol: "book.fill", text: isAutomatic ? "You're offline. This is your saved copy." : "This is your saved copy"))
+        return true
+    }
+
     // MARK: Icon
 
     private func loadIcon() {
@@ -395,7 +484,7 @@ final class Tab: NSObject, Identifiable {
         let host = url.displayHost, isPrivate = isPrivate
         Task {
             let found = await Browser.shared.icons.fetch(candidates, for: url, remember: !isPrivate)
-            if let found, self.url?.displayHost == host { icon = found }
+            if let found, self.url?.displayHost == host, icon !== found { icon = found }
         }
     }
 
@@ -546,23 +635,23 @@ final class Tab: NSObject, Identifiable {
         if top == nil {
             if isNewPage { fixer.willOpenPage() }
             showsGeneral = fixes.showsGeneral
-            if showsGeneral { fixer.removeGeneral(host) } else { await hideGeneral(on: host, inside: host) }
+            if showsGeneral { fixer.removeGeneral(host) } else { await hideGeneral(on: host, inside: host, isFrame: false) }
         }
         fixer.install(fixes, for: host)
     }
 
-    private func hideGeneral(on host: String, inside top: String) async {
-        guard let fixer, !fixer.isComplete(on: host) else { return }
-        fixer.complete(await Browser.shared.blocker.general(for: host, inside: top), on: host)
+    private func hideGeneral(on host: String, inside top: String, isFrame: Bool) async {
+        guard let fixer, !fixer.isComplete(on: host, isFrame: isFrame) else { return }
+        fixer.complete(await Browser.shared.blocker.general(for: host, inside: top), on: host, isFrame: isFrame)
     }
 
     /// Hides what the block lists say about the classes and ids that a page or frame uses.
-    func hideKnown(among names: [String], on host: String) {
+    func hideKnown(among names: [String], isFrame: Bool, on host: String) {
         guard !host.isEmpty, !showsGeneral, appliedLists > 0, let fixer, let top = (addressOnScreen ?? url)?.host() else { return }
         let new = fixer.unknown(names, on: host)
         Task {
             if !new.isEmpty { fixer.hide(await Browser.shared.blocker.hidden(among: new, on: host, inside: top), on: host) }
-            await hideGeneral(on: host, inside: top)
+            await hideGeneral(on: host, inside: top, isFrame: isFrame)
         }
     }
 
@@ -661,7 +750,7 @@ final class Tab: NSObject, Identifiable {
 
     // MARK: Page tools
 
-    private func call(_ body: String, _ arguments: [String: Any] = [:]) async -> Any? {
+    func call(_ body: String, _ arguments: [String: Any] = [:]) async -> Any? {
         guard let webView else { return nil }
         return try? await webView.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: WebSetup.world)
     }

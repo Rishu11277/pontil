@@ -159,9 +159,11 @@ enum MainMenu {
             MenuAction.item(.stop, when: { tab?.isLoading == true }) { tab?.stop() },
             .separator(),
             MenuAction.item(.reader, when: hasTab, checked: { tab?.reader != nil }) { tab?.toggleReader() },
+            MenuAction.item(.translate, when: { tab?.url?.isWeb == true }, checked: { tab?.translation?.isOn == true }) { tab?.translate() },
             MenuAction.item(.pictureInPicture, when: hasTab) { tab?.togglePictureInPicture() },
             MenuAction.item(.assistant, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
             MenuAction.item(.hideElement, when: { tab?.url?.isWeb == true && browser.settings.blocksAds }) { tab?.startPicking() },
+            MenuAction.item(.screenshot, when: hasTab) { tab?.startCapturing() },
             .separator(),
             MenuAction.item(.actualSize, when: hasTab) { tab?.setZoom(browser.settings.defaultZoom) },
             MenuAction.item(.zoomIn, when: hasTab) { tab?.zoomIn() },
@@ -186,8 +188,10 @@ enum MainMenu {
         menu("Bookmarks", [
             MenuAction.item(.bookmark, when: hasTab, checked: { tab?.isBookmarked == true }) { window?.toggleBookmark() },
             MenuAction.item(.pin, when: { hasTab() && window?.isPrivate == false }, checked: { tab?.pinID != nil }) { window?.togglePin() },
+            MenuAction.item(.saveForLater, when: { tab?.url?.isWeb == true }, checked: { browser.savedPage(tab?.url) != nil }) { tab?.toggleSaved() },
             .separator(),
             MenuAction.item(.showBookmarks, when: hasWindow) { window?.toggleLibrary(.bookmarks) },
+            MenuAction.item(.showReadingList, when: hasWindow) { window?.toggleLibrary(.reading) },
         ])
     }
 

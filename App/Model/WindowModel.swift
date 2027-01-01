@@ -588,6 +588,7 @@ final class WindowModel: NSObject, Identifiable {
         else if vault?.passkey != nil { vault?.dismissPasskey() }
         else if vault?.menu != nil { vault?.closeMenu() }
         else if peek != nil { closePeek() }
+        else if currentTab?.capturing != nil { currentTab?.stopCapturing() }
         else if find != nil { hideFind() }
         else if downloadsPanel != nil { hideDownloads() }
         else if library != nil { withAnimation(Theme.quick) { library = nil } }

@@ -29,6 +29,8 @@ final class ContentBlocker {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let store: WKContentRuleListStore?
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var prepared: Prepared?
     @ObservationIgnored private var ownWork: Task<Void, Never>?
     @ObservationIgnored private var lastTry = Date.distantPast
     /// Downloads leave no cookies and carry nothing about the person.
@@ -88,13 +90,22 @@ final class ContentBlocker {
 
     // MARK: Life cycle
 
+    /// Starts reading what was prepared before, while Pontil still opens its window.
+    func open() { if opening == nil { opening = Task { await readPrepared() } } }
+
     /// Returns once pages are protected. Newer lists may still be on their way.
     func start() async {
         own = OwnFilters(settings.ownFilters)
+        open()
         await withCheckedContinuation { isProtected in
             run { [self] in
-                if let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) { manifest = saved }
-                if manifest.engine == Self.engine, await load() {
+                await opening?.value
+                if let found = prepared {
+                    prepared = nil
+                    lists = found.lists
+                    sites = found.sites
+                    ruleCounts = manifest.counts ?? [:]
+                    rulesChanged()
                     status = .ready(filters: manifest.filters, updated: manifest.updated)
                 } else {
                     await useBaseline()
@@ -141,19 +152,23 @@ final class ContentBlocker {
 
     // MARK: Preparing
 
-    private func load() async -> Bool {
-        guard let store, !manifest.documents.isEmpty else { return false }
+    private struct Prepared {
+        var lists: [WKContentRuleList]
+        var sites: SiteFilterStore
+    }
+
+    /// Reads the notes about the lists, and the lists themselves if they are complete and made for this version.
+    private func readPrepared() async {
+        guard let saved = (try? Data(contentsOf: manifestFile)).flatMap({ try? JSONDecoder().decode(Manifest.self, from: $0) }) else { return }
+        manifest = saved
+        guard let store, saved.engine == Self.engine, !saved.documents.isEmpty else { return }
         var found: [WKContentRuleList] = []
-        for document in manifest.documents {
-            guard let list = try? await store.contentRuleList(forIdentifier: document.identifier) else { return false }
+        for document in saved.documents {
+            guard let list = try? await store.contentRuleList(forIdentifier: document.identifier) else { return }
             found.append(list)
         }
-        guard let stored = try? await SiteFilterStore.open(folder.appending(path: manifest.siteFile)) else { return false }
-        lists = found
-        sites = stored
-        ruleCounts = manifest.counts ?? [:]
-        rulesChanged()
-        return true
+        guard let stored = try? await SiteFilterStore.open(folder.appending(path: saved.siteFile)) else { return }
+        prepared = Prepared(lists: found, sites: stored)
     }
 
     /// The built-in list is ready in a moment, so the very first page is already protected.
@@ -262,7 +277,7 @@ final class ContentBlocker {
         return .new(tag: http.value(forHTTPHeaderField: "ETag"))
     }
 
-    private nonisolated struct Prepared: Sendable {
+    private nonisolated struct Output: Sendable {
         var documents: [CompiledFilters.Document]
         var digests: [String]
         var filters: Int
@@ -270,7 +285,7 @@ final class ContentBlocker {
     }
 
     @concurrent
-    private static func compile(_ files: [(URL, Bool)], exceptions: String, siteFile: URL) async -> Prepared? {
+    private static func compile(_ files: [(URL, Bool)], exceptions: String, siteFile: URL) async -> Output? {
         var sources: [FilterSource] = [], names: [String] = []
         for (file, isTrusted) in files {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
@@ -287,7 +302,7 @@ final class ContentBlocker {
         let digests = output.documents.map { SHA256.hash(data: Data($0.json.utf8)).map { String(format: "%02x", $0) }.joined() }
         // The person's own exceptions come last and have no name here. They count with their own rules.
         let counts = Dictionary(zip(names, output.usedBySource), uniquingKeysWith: +)
-        return Prepared(documents: output.documents, digests: digests, filters: output.used, counts: counts)
+        return Output(documents: output.documents, digests: digests, filters: output.used, counts: counts)
     }
 
     private func prepare(_ wanted: [FilterList]) async -> Bool {

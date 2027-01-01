@@ -149,6 +149,14 @@
 
     hasTyped() { return hasTyped; },
 
+    /// Pictures further down only load when someone gets there. This waits for them, but not for long.
+    async loadPictures() {
+      const pictures = [...document.images].filter((image) => !image.complete || image.loading === "lazy");
+      for (const image of pictures) image.loading = "eager";
+      const loaded = pictures.map((image) => image.complete ? null : new Promise((done) => { image.addEventListener("load", done, { once: true }); image.addEventListener("error", done, { once: true }); }));
+      await Promise.race([Promise.all(loaded), new Promise((done) => setTimeout(done, 4000))]);
+    },
+
     selection() { return String(getSelection() ?? "").trim().slice(0, 500); },
 
     async pictureInPicture() {
@@ -227,9 +235,12 @@
         return { url: node.href, score: node.media && !matchMedia(node.media).matches ? -1 : score };
       })
       .filter((icon) => /^(https?|data):/.test(icon.url)).sort((a, b) => b.score - a.score).map((icon) => icon.url).slice(0, 4);
-    const paragraphs = [...document.querySelectorAll("article p, main p, [role=main] p, p")].slice(0, 200)
-      .reduce((total, node) => total + (node.textContent.length > 80 ? node.textContent.length : 0), 0);
-    post({ type: "page", icons, isReadable: paragraphs > 900 && location.pathname.length > 1 });
+    const texts = [...document.querySelectorAll("article p, main p, [role=main] p, p")].slice(0, 200).map((node) => node.textContent);
+    const paragraphs = texts.reduce((total, text) => total + (text.length > 80 ? text.length : 0), 0);
+    // A few words are enough to tell which language a page is in.
+    let sample = texts.filter((text) => text.length > 40).slice(0, 6).join(" ").slice(0, 600);
+    if (sample.length < 120) sample = [sample, ...[...document.querySelectorAll("h1, h2, h3, li, a")].slice(0, 60).map((node) => node.textContent)].join(" ").slice(0, 600);
+    post({ type: "page", icons, isReadable: paragraphs > 900 && location.pathname.length > 1, language: document.documentElement.lang, sample: sample.replace(/\s+/g, " ").trim() });
   };
   if (document.readyState === "complete") describe();
   else addEventListener("load", () => setTimeout(describe, 60), { once: true });

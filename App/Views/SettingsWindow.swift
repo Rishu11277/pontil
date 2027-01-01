@@ -446,6 +446,7 @@ private struct PageSettings: View {
                 SettingRow("Page") { Choice("Page", $browser.settings.readerPaper, SharedSettings.ReaderPaper.allCases) { $0.name } }
                 SettingRow("Width") { Segments("Width", $browser.settings.readerWidth, SharedSettings.ReaderWidth.allCases) { $0.name } }
             }
+            TranslationSettings()
             Section {
                 SettingRow("Videos start by themselves") { Choice("Videos start by themselves", $browser.settings.autoplay, [.all: "Always", .silent: "Only without sound", .never: "Never"]) }
                 SwitchRow("Predict words while typing", isOn: $browser.settings.predictsText)

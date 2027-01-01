@@ -16,8 +16,9 @@ final class PageFixer {
         /// The classes and ids that were looked up already.
         var names: Set<String> = []
         var sheets: [NSObject] = []
-        /// Whether the rules that need no certain class or id are in place.
+        /// Whether the rules that need no certain class or id are in place, for the page itself and for frames.
         var isComplete = false
+        var isCompleteInFrames = false
     }
 
     private static let shield = WebSetup.resource("Shield")
@@ -60,16 +61,17 @@ final class PageFixer {
         if !selectors.isEmpty { addGeneral(SiteLookup.styles(hiding: selectors), on: host) }
     }
 
-    func isComplete(on host: String) -> Bool { general[host]?.isComplete == true }
+    func isComplete(on host: String, isFrame: Bool) -> Bool { (isFrame ? general[host]?.isCompleteInFrames : general[host]?.isComplete) == true }
 
-    func complete(_ styles: String, on host: String) {
-        guard !isComplete(on: host) else { return }
-        general[host, default: General()].isComplete = true
-        if !styles.isEmpty { addGeneral(styles, on: host) }
+    /// WebKit reads these again for every page and frame, so a frame only gets them once it has something to hide.
+    func complete(_ styles: String, on host: String, isFrame: Bool) {
+        guard !isComplete(on: host, isFrame: isFrame) else { return }
+        if isFrame { general[host, default: General()].isCompleteInFrames = true } else { general[host, default: General()].isComplete = true }
+        if !styles.isEmpty { addGeneral(styles, on: host, skipsFrames: !isFrame) }
     }
 
-    private func addGeneral(_ styles: String, on host: String) {
-        if let sheet = UserStyles.add(styles, host: host, to: controller) { general[host, default: General()].sheets.append(sheet) }
+    private func addGeneral(_ styles: String, on host: String, skipsFrames: Bool = false) {
+        if let sheet = UserStyles.add(styles, host: host, skipsFrames: skipsFrames, to: controller) { general[host, default: General()].sheets.append(sheet) }
     }
 
     func removeGeneral(_ host: String) {
@@ -127,14 +129,14 @@ final class PageFixer {
 private enum UserStyles {
     private typealias Make = @convention(c) (Unmanaged<AnyObject>, Selector, NSString, AnyObject?, Bool, NSArray, NSArray, NSURL?, Int, WKContentWorld) -> Unmanaged<AnyObject>?
 
-    static func add(_ source: String, host: String, to controller: WKUserContentController) -> NSObject? {
+    static func add(_ source: String, host: String, skipsFrames: Bool = false, to controller: WKUserContentController) -> NSObject? {
         let make = Selector(("initWithSource:forWKWebView:forMainFrameOnly:includeMatchPatternStrings:excludeMatchPatternStrings:baseURL:level:contentWorld:"))
         let add = Selector(("_addUserStyleSheet:"))
         guard let type = NSClassFromString("_WKUserStyleSheet") as? NSObject.Type, controller.responds(to: add), type.instancesRespond(to: make),
             let method = class_getMethodImplementation(type, make), let empty = type.perform(NSSelectorFromString("alloc"))
         else { return nil }
         let pattern = host.contains(":") ? "*://[\(host)]/*" : "*://\(host)/*"
-        let made = unsafeBitCast(method, to: Make.self)(empty, make, source as NSString, nil, false, [pattern] as NSArray, [] as NSArray, nil, 0, WebSetup.world)
+        let made = unsafeBitCast(method, to: Make.self)(empty, make, source as NSString, nil, skipsFrames, [pattern] as NSArray, [] as NSArray, nil, 0, WebSetup.world)
         guard let sheet = made?.takeRetainedValue() as? NSObject else { return nil }
         controller.perform(add, with: sheet)
         return sheet

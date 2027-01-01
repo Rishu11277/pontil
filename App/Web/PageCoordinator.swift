@@ -25,6 +25,11 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         await Browser.shared.prepared()
         guard let url = action.request.url, let window = tab.window else { return (.cancel, preferences) }
         if action.shouldPerformDownload { return (.download, preferences) }
+        if tab.opensSavedCopy || tab.isSavedCopy && action.targetFrame?.isMainFrame == false {
+            // Everything in the copy is on this Mac already.
+            preferences.allowsContentJavaScript = false
+            return (.allow, preferences)
+        }
         let settings = Browser.shared.settings
         // A frame follows the page around it.
         let isFrame = action.targetFrame?.isMainFrame == false, site = settings.site(for: isFrame ? webView.url : url)

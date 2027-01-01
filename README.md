@@ -54,12 +54,15 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 - Prefers encrypted connections, strips tracking codes from links, and keeps nothing from private windows
 
 **Full sync, end to end encrypted**
-- Spaces, pins, bookmarks, history, open tabs, extensions, settings, your own styles and scripts, and everything in the vault
+- Spaces, pins, bookmarks, your reading list, history, open tabs, extensions, settings, your own styles and scripts, and everything in the vault
 - Everything is encrypted on your Mac before it leaves. The server only stores unreadable data
 - A recovery key gets you back in if you forget your password
 
 **Everyday tools**
 - Downloads that show their name, progress, speed and time left, and that you can pause and continue even after a restart
+- Screenshots of a whole page, an area or one thing on it, ready to copy or save
+- Page translation that runs on your Mac with Apple's translator, so the page's words never leave it
+- A reading list apart from your bookmarks. Pages on it stay readable without a connection
 - Reader, PDF export, web inspector
 - Extensions from the Chrome Web Store and Firefox Add-ons, web extensions made for Safari, or a folder, `.zip`, `.crx` or `.xpi` file
 - Updates itself. Every new version has to carry the developer's signature, or Pontil refuses it
@@ -94,6 +97,8 @@ Every command can be changed under Settings › Shortcuts.
 | Pin page | ⇧⌘D | Picture in Picture | ⌥⌘P |
 | Hide something on a page | ⇧⌘H | Find on page | ⌘F |
 | Passwords | ⌥⌘L | Activity | ⌥⌘M |
+| Take a screenshot | ⇧⌘S | Translate page | ⌥⌘T |
+| Save for later | ⌥⌘S | Reading list | ⇧⌘L |
 
 Swipe with two fingers on a page to go back or forward, or over the sidebar to change Space.
 

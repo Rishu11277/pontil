@@ -81,6 +81,11 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var readerSize = 19
     public var readerWidth: ReaderWidth = .regular
     public var readerPaper: ReaderPaper = .automatic
+    public var offersTranslation = true
+    /// A language such as `de`. Empty means the language of the Mac.
+    public var translatesInto = ""
+    /// Languages that are never offered for translation.
+    public var keptLanguages: Set<String> = []
 
     // Input
     public var swipeNavigates = true
@@ -183,6 +188,7 @@ public struct SharedSettings: Codable, Sendable, Equatable {
         Field("tabKeyFocusesLinks", \.tabKeyFocusesLinks), Field("printsBackgrounds", \.printsBackgrounds),
         Field("allowsInspector", \.allowsInspector), Field("readerFont", \.readerFont), Field("readerSize", \.readerSize),
         Field("readerWidth", \.readerWidth), Field("readerPaper", \.readerPaper),
+        Field("offersTranslation", \.offersTranslation), Field("translatesInto", \.translatesInto), Field(set: "keptLanguages", \.keptLanguages),
         Field("swipeNavigates", \.swipeNavigates), Field("swipeSwitchesSpaces", \.swipeSwitchesSpaces),
         Field("pinchZooms", \.pinchZooms), Field("shortcuts", \.shortcuts),
     ]
