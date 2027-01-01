@@ -721,7 +721,7 @@ private struct VaultEditor: View {
         switch item {
         case .login(let login, let old): LoginEditor(login: login, old: old)
         case .card(let card, let isNew): CardEditor(card: card, isNew: isNew)
-        case .address(let address, let isNew): AddressEditor(address: address, isNew: isNew)
+        case .address(let address, let isNew): AddressForm(address: address, isNew: isNew)
         case .note(let note, let isNew): NoteEditor(note: note, isNew: isNew)
         }
     }
@@ -993,7 +993,7 @@ private struct CardEditor: View {
     }
 }
 
-private struct AddressEditor: View {
+private struct AddressForm: View {
     let isNew: Bool
     @Environment(Browser.self) private var browser
     @State private var address: Address
