@@ -17,6 +17,7 @@ final class LocalServer {
     private let answer: (LocalRequest) async -> Reply
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     private var work: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var starting: CheckedContinuation<Void, any Error>?
     private(set) var port: UInt16 = 0
 
     init(answer: @escaping (LocalRequest) async -> Reply) throws {
@@ -31,23 +32,28 @@ final class LocalServer {
     /// Returns once programs can connect.
     func start() async throws {
         listener.newConnectionHandler = { [weak self] connection in MainActor.assumeIsolated { self?.take(connection) } }
-        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
-            var waiting: CheckedContinuation<Void, any Error>? = done
-            listener.stateUpdateHandler = { state in
-                MainActor.assumeIsolated {
-                    switch state {
-                    case .ready: waiting?.resume()
-                    case .failed(let error): waiting?.resume(throwing: error)
-                    case .cancelled: waiting?.resume(throwing: Unavailable())
-                    default: return
-                    }
-                    waiting = nil
+        listener.stateUpdateHandler = { [weak self] state in
+            MainActor.assumeIsolated {
+                switch state {
+                case .ready: self?.begin(nil)
+                case .failed(let error): self?.begin(error)
+                case .cancelled: self?.begin(Unavailable())
+                default: break
                 }
             }
+        }
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+            starting = done
             listener.start(queue: .main)
         }
         guard let port = listener.port?.rawValue, port > 0 else { throw Unavailable() }
         self.port = port
+    }
+
+    private func begin(_ problem: (any Error)?) {
+        let waiting = starting
+        starting = nil
+        if let problem { waiting?.resume(throwing: problem) } else { waiting?.resume() }
     }
 
     func stop() {
