@@ -48,7 +48,7 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 
 **Everyday tools**
 - Reader, passwords with Touch ID, resumable downloads, PDF export, web inspector
-- Extensions from the Chrome Web Store, web extensions made for Safari, or a folder, `.zip` or `.crx`
+- Extensions from the Chrome Web Store and Firefox Add-ons, web extensions made for Safari, or a folder, `.zip`, `.crx` or `.xpi` file
 - Updates itself. Every new version has to carry the developer's signature, or Pontil refuses it
 
 **An assistant that stays on your Mac**
@@ -87,7 +87,7 @@ Swipe with two fingers on a page to go back or forward, or over the sidebar to c
 
 - **Passkeys from iCloud Keychain and web push notifications.** Apple only allows these for apps it has approved.
 - **Rewrite traffic.** WebKit lets no browser change what a site sends. The few filters that need it, such as `replace=` and `header=`, are left out.
-- **Some Chrome extensions.** WebKit lacks parts of Chrome's extension system. Pontil tells you what an extension can't use before you add it.
+- **Some Chrome and Firefox extensions.** WebKit lacks parts of their extension systems. Pontil tells you what an extension can't use before you add it.
 - **Sync cookies.** You sign in to each website once per Mac, as in Chrome.
 
 ## What's in this repository
