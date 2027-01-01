@@ -8,6 +8,13 @@ Pontil itself is [all rights reserved](LICENSE). It also relies on the work belo
 Copyright (c) 2010 Arc90 Inc. Licensed under the Apache License 2.0. The full text is in
 [`App/Resources/Apache License 2.0.txt`](App/Resources/Apache%20License%202.0.txt) and ships inside the app.
 
+## Public Suffix List
+
+`PontilCore/Sources/PontilCore/Resources/suffixes.txt` holds the rules of the [Public Suffix List](https://publicsuffix.org),
+without its comments. It tells which web addresses, such as `co.uk`, belong to everyone. Licensed under the
+[Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/). The original file is at
+<https://publicsuffix.org/list/public_suffix_list.dat>.
+
 ## Filter lists
 
 The ad blocker's engine and page fixes are Pontil's own. The filter lists are not. Pontil downloads them from their

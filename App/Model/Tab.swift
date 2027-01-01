@@ -44,7 +44,7 @@ final class Tab: NSObject, Identifiable {
     private(set) var pageColor: NSColor?
     var failure: PageFailure?
     var hoveredLink: URL?
-    var isReadable = false
+    var isReadable = false { didSet { if isReadable, !oldValue { openReaderIfWanted() } } }
     private(set) var reader: ReaderArticle?
     /// How often each server was blocked on this page.
     private(set) var blocked: [String: Int] = [:]
@@ -52,7 +52,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored private var blockedURLs: Set<URL> = []
     /// Set while the person points at something to hide.
     private(set) var picking: Picking?
-    var offeredLogin: LoginOffer?
+    /// The rule for what was hidden last, so that it can be undone.
+    private(set) var lastHidden: String?
     /// The extension to offer, on a store page whose own button Pontil could not take over.
     var storeOffer: StoreItem?
     var isMuted = false { didSet { applyMute() } }
@@ -69,11 +70,15 @@ final class Tab: NSObject, Identifiable {
     /// The block lists this page has, by their generation. Zero means none.
     @ObservationIgnored private var appliedLists = 0
     @ObservationIgnored private var fixer: PageFixer?
+    @ObservationIgnored private var snippets: PageSnippets?
+    @ObservationIgnored private var isExtensionPage = false
+    /// The article whose reader the person closed, so it doesn't open by itself again.
+    @ObservationIgnored private var closedReader: URL?
     @ObservationIgnored private var isDozing = false
     /// The page that opened this one could write into it, so it stays nameless until its own address has loaded.
     @ObservationIgnored private var hidesAddressUntilLoaded = false
-    /// A sign-in waiting to see whether the page accepted it.
-    @ObservationIgnored var pendingLogin: PendingLogin?
+    /// Fills in and saves passwords, cards and passkeys on this page.
+    @ObservationIgnored private(set) lazy var vault = PageVault(tab: self)
 
     init(url: URL?, spaceID: UUID, window: WindowModel) {
         id = UUID()
@@ -116,6 +121,7 @@ final class Tab: NSObject, Identifiable {
         self.window = window
         title = ""
         super.init()
+        isExtensionPage = true
         attach(PontilWebView(frame: .zero, configuration: configuration))
         webView?.load(URLRequest(url: page))
     }
@@ -163,7 +169,7 @@ final class Tab: NSObject, Identifiable {
         }
     }
 
-    var canSleep: Bool { webView != nil && !isPlaying && !isCapturing && !isLoading && pendingLogin == nil && url?.isWeb == true }
+    var canSleep: Bool { webView != nil && !isPlaying && !isCapturing && !isLoading && !vault.isBusy && url?.isWeb == true }
 
     /// Sleeps unless that would lose something, such as words typed into a form.
     func sleepIfSafe() async {
@@ -203,11 +209,14 @@ final class Tab: NSObject, Identifiable {
     private func attach(_ view: PontilWebView) {
         webView = view
         fixer = PageFixer(view.configuration.userContentController)
+        // Extensions share one controller between their pages, and nobody's styles or scripts belong in there.
+        if !isExtensionPage { snippets = PageSnippets(view.configuration.userContentController) }
         view.tab = self
         view.navigationDelegate = coordinator
         view.uiDelegate = coordinator
         view.allowsLinkPreview = true
         applyPreferences()
+        applySnippets()
         applyZoom()
         view.pageZoom = zoom
         applyMute()
@@ -239,10 +248,11 @@ final class Tab: NSObject, Identifiable {
         isCapturing = false
         appliedLists = 0
         fixer = nil
+        snippets = nil
         picking = nil
         hoveredLink = nil
         reader = nil
-        offeredLogin = nil
+        vault.end()
     }
 
     private func observe(_ view: WKWebView) {
@@ -308,17 +318,20 @@ final class Tab: NSObject, Identifiable {
 
     func didStart() {
         failure = nil
-        offeredLogin = nil
+        vault.pageStarted()
         isReadable = false
     }
 
     func didCommit() {
+        vault.pageChanged()
         blocked = [:]
         blockedURLs = []
         picking = nil
         fixer?.didOpenPage()
         reader = nil
         if let new = webView?.url { arrive(at: new) }
+        if url != closedReader { closedReader = nil }
+        allowPopUps(on: url)
         applyZoom()
         reveal(webView, after: .milliseconds(60))
     }
@@ -328,10 +341,7 @@ final class Tab: NSObject, Identifiable {
         if webView?.title?.isEmpty == true { title = "" }
         recordVisit()
         Browser.shared.extensions.didChange(tab: self, [.loading])
-        if let pendingLogin {
-            self.pendingLogin = nil
-            Task { offeredLogin = await Browser.shared.passwords.offerToSave(pendingLogin) }
-        }
+        vault.pageFinished()
     }
 
     func didFail(_ new: PageFailure) {
@@ -345,6 +355,7 @@ final class Tab: NSObject, Identifiable {
         // WebKit asks for many files twice: once as it looks ahead, and once when the page gets there.
         if blockedURLs.count < 5_000, !blockedURLs.insert(url).inserted { return }
         blocked[url.displayHost, default: 0] += 1
+        Browser.shared.blocker.didBlock(on: url.displayHost, isPrivate: isPrivate)
     }
 
     func didCrash() {
@@ -466,7 +477,42 @@ final class Tab: NSObject, Identifiable {
         preferences.tabFocusesLinks = settings.tabKeyFocusesLinks
         preferences.shouldPrintBackgrounds = settings.printsBackgrounds
         preferences.isFraudulentWebsiteWarningEnabled = settings.warnsAboutFraud
-        preferences.javaScriptCanOpenWindowsAutomatically = settings.allowsPopUps
+        allowPopUps(on: url)
+    }
+
+    // MARK: This site
+
+    /// Changes something for this site only. Most of it takes effect as a page loads, so the page loads again.
+    func changeSite(reloads: Bool = true, _ change: (inout SiteSettings) -> Void) {
+        guard !isPrivate, let url, url.isWeb else { return }
+        var settings = Browser.shared.settings
+        settings.changeSite(url.displayHost, change)
+        Browser.shared.settings = settings
+        if reloads { reload() }
+    }
+
+    func resetSite() {
+        guard !isPrivate, let url, url.isWeb else { return }
+        var settings = Browser.shared.settings
+        settings.resetSite(url.displayHost)
+        Browser.shared.settings = settings
+        reload()
+    }
+
+    /// Whether pages may open windows without a click. WebKit keeps this for the whole view, so it follows the site.
+    func allowPopUps(on address: URL?) {
+        let settings = Browser.shared.settings, allows = settings.site(for: address).allowsPopUps ?? settings.allowsPopUps
+        guard let preferences = webView?.configuration.preferences, preferences.javaScriptCanOpenWindowsAutomatically != allows else { return }
+        preferences.javaScriptCanOpenWindowsAutomatically = allows
+    }
+
+    /// Brings this tab in line with the person's own styles and scripts. Styles also change on the page that is open.
+    func applySnippets() {
+        guard let webView, let snippets else { return }
+        let address = addressOnScreen, changes = snippets.update(Browser.shared.snippets, on: address)
+        guard !changes.isEmpty, address?.isWeb == true else { return }
+        let source = PageSnippets.source(for: changes)
+        Task { _ = try? await webView.evaluateJavaScript(source, in: nil, contentWorld: WebSetup.world) }
     }
 
     // MARK: Blocking
@@ -571,10 +617,19 @@ final class Tab: NSObject, Identifiable {
 
     func hidePicked() {
         guard let selector = picking?.selector, !host.isEmpty else { return }
-        let old = Browser.shared.settings.ownFilters
-        Browser.shared.settings.ownFilters = old + (old.isEmpty || old.hasSuffix("\n") ? "" : "\n") + "\(host)##\(selector)\n"
+        let rule = "\(host)##\(selector)"
+        Browser.shared.settings.ownFilters = OwnRules.adding(rule, to: Browser.shared.settings.ownFilters)
+        lastHidden = rule
         stopPicking()
         window?.show(.init(symbol: "eye.slash", text: "Hidden on \(host)"))
+    }
+
+    /// Takes back the last thing that was hidden in this tab.
+    func undoHiding() {
+        guard let rule = lastHidden else { return }
+        lastHidden = nil
+        let text = Browser.shared.settings.ownFilters
+        Browser.shared.settings.ownFilters = OwnRules.removing(OwnRules.read(text).filter { $0.text == rule }, from: text)
     }
 
     func showHiddenAgain() {
@@ -590,9 +645,16 @@ final class Tab: NSObject, Identifiable {
         return try? await webView.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: WebSetup.world)
     }
 
-    func toggleReader() {
+    /// Opens an article by itself where the person asked for that.
+    private func openReaderIfWanted() {
+        guard isReadable, reader == nil, let url, url != closedReader, Browser.shared.settings.site(for: url).opensReader == true else { return }
+        toggleReader(isAutomatic: true)
+    }
+
+    func toggleReader(isAutomatic: Bool = false) {
         if reader != nil {
             reader = nil
+            closedReader = url
             return
         }
         Task {
@@ -601,7 +663,7 @@ final class Tab: NSObject, Identifiable {
             guard let result = await call("return pontil.article()") as? [String: Any], let content = result["content"] as? String,
                 self.url == url
             else {
-                window?.show(.init(symbol: "doc.plaintext", text: "This page has no article to read"))
+                if !isAutomatic { window?.show(.init(symbol: "doc.plaintext", text: "This page has no article to read")) }
                 return
             }
             reader = ReaderArticle(

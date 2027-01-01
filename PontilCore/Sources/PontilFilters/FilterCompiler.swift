@@ -22,6 +22,8 @@ public struct CompiledFilters: Sendable {
     /// How many filters Pontil can carry out, and how many it had to leave out.
     public var used = 0
     public var skipped = 0
+    /// The same count for each source, in the order they came.
+    public var usedBySource: [Int] = []
     /// Examples of what was left out, by reason.
     public var skippedLines: [String] = []
 }
@@ -71,6 +73,7 @@ public struct FilterCompiler {
             }
         }
         for source in sources {
+            let before = compiler.output.used
             FilterText.lines(source.text) { line in
                 if compiler.read(line, isTrusted: source.isTrusted) {
                     compiler.output.used += 1
@@ -79,6 +82,7 @@ public struct FilterCompiler {
                     if keepsSkippedLines { compiler.output.skippedLines.append(String(line)) }
                 }
             }
+            compiler.output.usedBySource.append(compiler.output.used - before)
         }
         return compiler.finish()
     }

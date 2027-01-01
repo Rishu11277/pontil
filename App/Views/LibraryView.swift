@@ -36,7 +36,7 @@ struct LibraryView: View {
                 switch section {
                 case .history: HistoryList(window: window, query: query)
                 case .bookmarks: BookmarkList(window: window, query: query)
-                case .downloads: DownloadList(query: query)
+                case .downloads: DownloadList(window: window, query: query)
                 case .macs: MacList(window: window, query: query)
                 }
             }
@@ -202,60 +202,6 @@ private struct MacList: View {
                 }
                 .padding(.horizontal, Theme.margin).padding(.bottom, 24)
             }
-        }
-    }
-}
-
-private struct DownloadList: View {
-    let query: String
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        let items = browser.downloads.items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        if items.isEmpty {
-            Notice(symbol: "arrow.down.circle", title: "No downloads", text: "Files you download in this session appear here.")
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(items) { item in DownloadRow(item: item) }
-                    Button("Clear Finished") { withAnimation(Theme.quick) { browser.downloads.clearFinished() } }.buttonStyle(.standard).padding(.top, 16)
-                        .disabled(items.allSatisfy(\.isActive))
-                }
-                .padding(.horizontal, Theme.margin).padding(.bottom, 24)
-            }
-        }
-    }
-}
-
-private struct DownloadRow: View {
-    let item: DownloadItem
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        HStack(spacing: Theme.inset) {
-            Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: (item.name as NSString).pathExtension) ?? .data)).resizable().frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                if item.isActive { ProgressView(value: item.fraction).progressViewStyle(.linear).frame(maxWidth: 320) }
-                Text(item.status).font(Theme.small).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer()
-            switch item.state {
-            case .running: Button("Stop", systemImage: "xmark") { browser.downloads.cancel(item) }.help("Stop")
-            case .finished: Button("Show in Finder", systemImage: "magnifyingglass") { browser.downloads.reveal(item) }.help("Show in Finder")
-            case .failed, .cancelled:
-                if item.canResume { Button("Resume", systemImage: "arrow.clockwise") { browser.downloads.resume(item) }.help("Resume") }
-            }
-        }
-        .buttonStyle(QuietButtonStyle())
-        .padding(.horizontal, Theme.inset).frame(height: 56).contentShape(.rect)
-        .onTapGesture(count: 2) { if item.state == .finished { browser.downloads.open(item) } }
-        .contextMenu {
-            if item.state == .finished {
-                Button("Open") { browser.downloads.open(item) }
-                Button("Show in Finder") { browser.downloads.reveal(item) }
-            }
-            if !item.isActive { Button("Remove From List") { browser.downloads.remove(item) } }
         }
     }
 }

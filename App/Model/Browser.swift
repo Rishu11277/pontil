@@ -17,6 +17,8 @@ final class Browser {
     private(set) var spaces: [Space] = []
     private(set) var pins: [Pin] = []
     private(set) var bookmarks: [Bookmark] = []
+    /// The person's own styles and scripts.
+    private(set) var snippets: [Snippet] = []
     private(set) var otherMacs: [DeviceTabs] = []
     var settings = SharedSettings() { didSet { if settings != oldValue { settingsChanged(from: oldValue) } } }
 
@@ -74,6 +76,7 @@ final class Browser {
         MainMenu.install()
         applyTheme()
         await extensions.loadInstalled()
+        downloads.restore(from: folder)
         restoreSession()
         blocker.start()
         sync.start { [weak self] kinds in await self?.applySync(kinds) }
@@ -108,6 +111,7 @@ final class Browser {
 
     func finish() async {
         saveTask?.cancel()
+        await downloads.pauseAll()
         await save()
         if settings.clearsOnQuit { await clear(since: nil, history: true, websiteData: true) }
         await sync.flush()
@@ -171,6 +175,7 @@ final class Browser {
         // The window is still in the middle of closing. Let go once it is done.
         Task { controllers[model.id] = nil }
         if activeWindow === model { activeWindow = windows.last }
+        if model.isPrivate, !windows.contains(where: \.isPrivate) { downloads.forgetPrivate() }
         scheduleSave()
     }
 
@@ -286,6 +291,10 @@ final class Browser {
             bookmarks = loaded.sorted { $0.createdAt > $1.createdAt }
             bookmarkedURLs = Set(bookmarks.map(\.url))
         }
+        if kinds.contains(.snippet) {
+            let loaded: [Snippet] = (try? await database.load(.snippet)) ?? []
+            snippets = Self.sorted(loaded)
+        }
         if kinds.contains(.settings), let loaded = (try? await database.load(.settings, as: SharedSettings.self))?.first {
             isApplyingSync = true
             settings = loaded
@@ -305,7 +314,8 @@ final class Browser {
         if kinds.contains(.pin) {
             for window in windows { window.pinsChanged(pins) }
         }
-        if kinds.contains(.login) { await passwords.refresh() }
+        if kinds.contains(where: \.isSensitive) { await passwords.refresh() }
+        if kinds.contains(.snippet) { applySnippets() }
         if kinds.contains(.extensionInfo) || kinds.contains(.extensionPart) { await extensions.applySync() }
     }
 
@@ -347,6 +357,7 @@ final class Browser {
         spaces.removeAll { $0.id == space.id }
         let orphans = pins.filter { $0.spaceID == space.id }
         pins.removeAll { $0.spaceID == space.id }
+        settings.linkRules.removeAll { $0.spaceID == space.id }
         for window in windows { window.spacesChanged(spaces) }
         write { database in
             for pin in orphans { try await database.remove(kind: .pin, id: pin.id.uuidString) }
@@ -432,6 +443,27 @@ final class Browser {
         write { try await $0.remove(kind: .bookmark, id: bookmark.id.uuidString) }
     }
 
+    // MARK: Styles and scripts
+
+    private static func sorted(_ snippets: [Snippet]) -> [Snippet] {
+        snippets.sorted { ($0.name.lowercased(), $0.id.uuidString) < ($1.name.lowercased(), $1.id.uuidString) }
+    }
+
+    private func applySnippets() { for tab in windows.flatMap(\.allTabs) { tab.applySnippets() } }
+
+    /// Adds a style sheet or script, or changes the one with the same identifier.
+    func save(_ snippet: Snippet) {
+        snippets = Self.sorted(snippets.filter { $0.id != snippet.id } + [snippet])
+        applySnippets()
+        write { try await $0.save(snippet, kind: .snippet, id: snippet.id.uuidString) }
+    }
+
+    func remove(_ snippet: Snippet) {
+        snippets.removeAll { $0.id == snippet.id }
+        applySnippets()
+        write { try await $0.remove(kind: .snippet, id: snippet.id.uuidString) }
+    }
+
     // MARK: History
 
     func recordVisit(_ url: URL, title: String) {
@@ -442,7 +474,10 @@ final class Browser {
     func removeHistory(_ url: URL) async { await store { try await $0.removeHistory(url) } }
 
     func clear(since date: Date?, history: Bool, websiteData: Bool) async {
-        if history { await store { try await $0.clearHistory(since: date) } }
+        if history {
+            await store { try await $0.clearHistory(since: date) }
+            downloads.clear(since: date)
+        }
         if websiteData {
             var stores = [WKWebsiteDataStore.default()]
             stores += spaces.filter(\.isIsolated).map { WKWebsiteDataStore(forIdentifier: $0.id) }

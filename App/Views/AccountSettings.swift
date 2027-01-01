@@ -75,7 +75,7 @@ private struct SignIn: View {
         Groups {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Sync Spaces, pins, bookmarks, history, tabs, passwords, extensions and settings. Everything is encrypted on your Mac before it leaves, so the server can't read any of it.")
+                    Text("Sync Spaces, pins, bookmarks, history, tabs, passwords, passkeys, cards, addresses, notes, extensions and settings. Everything is encrypted on your Mac before it leaves, so the server can't read any of it.")
                         .fixedSize(horizontal: false, vertical: true)
                     Segments("Mode", $mode, Mode.allCases) { $0.rawValue }
                 }

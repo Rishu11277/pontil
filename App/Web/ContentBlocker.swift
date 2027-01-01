@@ -13,6 +13,11 @@ final class ContentBlocker {
     /// What came of the person's own rules.
     private(set) var ownCount = 0
     private(set) var ownProblems: [String] = []
+    /// How many rules came from each list. The list that ships with Pontil is `baseline`.
+    private(set) var ruleCounts: [String: Int] = [:]
+    /// What was blocked since Pontil opened. Only the Activity window reads this, and it is gone when Pontil quits.
+    @ObservationIgnored private(set) var blockedCount = 0
+    @ObservationIgnored private(set) var blockedServers: [String: Int] = [:]
 
     @ObservationIgnored private var lists: [WKContentRuleList] = []
     @ObservationIgnored private var ownLists: [WKContentRuleList] = []
@@ -53,9 +58,11 @@ final class ContentBlocker {
         /// The lists that went into this, and the person's exceptions.
         var ingredients = ""
         var copies: [String: Copy] = [:]
+        /// Missing in files from before these were counted.
+        var counts: [String: Int]?
     }
     /// Raise this when the engine changes, so existing lists are prepared again.
-    private static let engine = 2
+    private static let engine = 3
     @ObservationIgnored private var manifest = Manifest()
     private var manifestFile: URL { folder.appending(path: "Lists.json") }
     private func file(_ list: FilterList) -> URL { folder.appending(path: "\(list.id).txt") }
@@ -139,6 +146,7 @@ final class ContentBlocker {
         guard let stored = try? await SiteFilterStore.open(folder.appending(path: manifest.siteFile)) else { return false }
         lists = found
         sites = stored
+        ruleCounts = manifest.counts ?? [:]
         rulesChanged()
         return true
     }
@@ -153,6 +161,7 @@ final class ContentBlocker {
         }
         guard !found.isEmpty else { return }
         lists = found
+        ruleCounts = ["baseline": output.used]
         rulesChanged()
         status = .basic
     }
@@ -195,7 +204,7 @@ final class ContentBlocker {
         await withTaskGroup(of: (FilterList, Download).self) { group in
             for list in due {
                 let tag = FileManager.default.fileExists(atPath: file(list).path(percentEncoded: false)) ? manifest.copies[list.id]?.tag : nil
-                let session = session, target = file(list)
+                let session = self.session, target = file(list)
                 group.addTask { (list, await Self.download(list, tag: tag, with: session, to: target)) }
             }
             for await (list, result) in group {
@@ -247,19 +256,28 @@ final class ContentBlocker {
         var documents: [CompiledFilters.Document]
         var digests: [String]
         var filters: Int
+        var counts: [String: Int]
     }
 
     @concurrent
     private static func compile(_ files: [(URL, Bool)], exceptions: String, siteFile: URL) async -> Prepared? {
-        var sources = files.compactMap { file, isTrusted in
-            (try? String(contentsOf: file, encoding: .utf8)).map { FilterSource(text: $0, isTrusted: isTrusted) }
+        var sources: [FilterSource] = [], names: [String] = []
+        for (file, isTrusted) in files {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            sources.append(FilterSource(text: text, isTrusted: isTrusted))
+            names.append(file.deletingPathExtension().lastPathComponent)
         }
-        if let baseline = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) { sources.append(FilterSource(text: baseline)) }
+        if let baseline = try? String(contentsOf: Bundle.baselineFilters, encoding: .utf8) {
+            sources.append(FilterSource(text: baseline))
+            names.append("baseline")
+        }
         sources.append(FilterSource(text: exceptions, isTrusted: true))
         let output = FilterCompiler.compile(sources)
         guard (try? await SiteFilterStore.write(output.siteRules, to: siteFile)) != nil else { return nil }
         let digests = output.documents.map { SHA256.hash(data: Data($0.json.utf8)).map { String(format: "%02x", $0) }.joined() }
-        return Prepared(documents: output.documents, digests: digests, filters: output.used)
+        // The person's own exceptions come last and have no name here. They count with their own rules.
+        let counts = Dictionary(zip(names, output.usedBySource), uniquingKeysWith: +)
+        return Prepared(documents: output.documents, digests: digests, filters: output.used, counts: counts)
     }
 
     private func prepare(_ wanted: [FilterList]) async -> Bool {
@@ -287,12 +305,14 @@ final class ContentBlocker {
         manifest.documents = documents
         manifest.siteFile = siteFile
         manifest.filters = output.filters
+        manifest.counts = output.counts
         manifest.engine = Self.engine
         manifest.ingredients = recipe
         manifest.updated = .now
         saveManifest()
         lists = found
         sites = stored
+        ruleCounts = output.counts
         rulesChanged()
         await removeLeftovers(keeping: Set(documents.map(\.identifier)), oldSites: oldSites)
         return true
@@ -315,6 +335,15 @@ final class ContentBlocker {
 
     private func refreshPages() {
         for tab in Browser.shared.windows.flatMap(\.allTabs) { tab.updateBlocking() }
+    }
+
+    /// How many sets of rules WebKit runs for a page.
+    var compiledCount: Int { lists.count + ownLists.count }
+
+    /// Servers that private windows ran into count, but are not named.
+    func didBlock(on server: String, isPrivate: Bool) {
+        blockedCount += 1
+        if !isPrivate, blockedServers[server] != nil || blockedServers.count < 5_000 { blockedServers[server, default: 0] += 1 }
     }
 
     func blocks(on host: String) -> Bool { settings.blocksAds && !settings.allowedSites.contains(host) }

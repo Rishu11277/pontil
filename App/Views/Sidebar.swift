@@ -10,8 +10,10 @@ struct Sidebar: View {
         VStack(spacing: Theme.margin) {
             HStack(spacing: 0) {
                 Spacer()
-                Button("Hide Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help(Command.toggleSidebar.hint("Hide the sidebar"))
-                    .opacity(isHovered ? 1 : 0).animation(Theme.quick, value: isHovered)
+                // While the sidebar only peeks out, the same button makes it stay.
+                let isDocked = window.isSidebarVisible
+                Button(isDocked ? "Hide Sidebar" : "Keep Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }
+                    .help(Command.toggleSidebar.hint(isDocked ? "Hide the sidebar" : "Keep the sidebar open"))
                 NavigationButtons(window: window)
             }
             .buttonStyle(QuietButtonStyle()).padding(.trailing, 4).frame(height: Theme.control)
@@ -438,6 +440,13 @@ struct TabMenu: View {
                     Button(space.name, systemImage: space.symbol) { window.move(tab, to: space) }
                 }
             }
+            if let site = tab.url, site.isWeb, LinkRule.normalized(site.displayHost) == site.displayHost {
+                Picker("Open Links to \(site.displayHost) In", selection: browser.linkSpace(forSite: site.displayHost)) {
+                    Text("The Space in Front").tag(Optional<UUID>.none)
+                    ForEach(browser.spaces) { Label($0.name, systemImage: $0.symbol).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.menu)
+            }
         }
         if !tab.isAsleep, tab !== window.currentTab { Button("Put to Sleep", systemImage: "moon") { tab.sleep() } }
         Divider()
@@ -495,25 +504,6 @@ private struct SidebarFooter: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 4).frame(height: Theme.control)
-    }
-}
-
-struct DownloadsButton: View {
-    let window: WindowModel
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        if !browser.downloads.items.isEmpty {
-            Button("Downloads", systemImage: "arrow.down.circle") { window.toggleLibrary(.downloads) }
-                .buttonStyle(QuietButtonStyle(isActive: window.library == .downloads || !browser.downloads.active.isEmpty))
-                .overlay {
-                    if !browser.downloads.active.isEmpty {
-                        Circle().trim(from: 0, to: browser.downloads.overallFraction ?? 0.25).stroke(.tint, style: .init(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90)).padding(3).allowsHitTesting(false)
-                    }
-                }
-                .symbolEffect(.bounce, value: browser.downloads.startCount).help(Command.showDownloads.hint("Downloads"))
-        }
     }
 }
 

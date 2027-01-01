@@ -54,7 +54,18 @@ public struct SharedSettings: Codable, Sendable, Equatable {
     public var remembersHistory = true
     public var clearsOnQuit = false
     public var savesPasswords = true
+    public var offersPasskeys = true
+    public var fillsCards = true
+    public var fillsAddresses = true
+    /// Whether filling in a password asks for Touch ID. Cards and passkeys always do.
+    public var asksBeforeFilling = true
     public var neverSaveSites: Set<String> = []
+
+    // Sites and links
+    /// Changes for single sites, by host.
+    public var sites: [String: SiteSettings] = [:]
+    /// Which Space a link opens in. The first rule that matches counts.
+    public var linkRules: [LinkRule] = []
 
     // Pages
     public var defaultZoom = 1.0
@@ -162,7 +173,10 @@ public struct SharedSettings: Codable, Sendable, Equatable {
         Field("warnsAboutFraud", \.warnsAboutFraud), Field("allowsPopUps", \.allowsPopUps),
         Field("cleansLinks", \.cleansLinks), Field("remembersHistory", \.remembersHistory),
         Field("clearsOnQuit", \.clearsOnQuit), Field("savesPasswords", \.savesPasswords),
+        Field("offersPasskeys", \.offersPasskeys), Field("fillsCards", \.fillsCards), Field("fillsAddresses", \.fillsAddresses),
+        Field("asksBeforeFilling", \.asksBeforeFilling),
         Field(set: "neverSaveSites", \.neverSaveSites),
+        Field("sites", \.sites), Field("linkRules", \.linkRules),
         Field("defaultZoom", \.defaultZoom), Field("zoomBySite", \.zoomBySite),
         Field("minimumFontSize", \.minimumFontSize), Field("autoplay", \.autoplay),
         Field("runsJavaScript", \.runsJavaScript), Field("predictsText", \.predictsText),

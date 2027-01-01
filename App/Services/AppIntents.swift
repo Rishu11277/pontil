@@ -13,7 +13,7 @@ struct OpenAddressIntent: AppIntent {
         guard let url = Browser.shared.settings.url(for: text) else {
             throw $text.needsValueError("What should Pontil open?")
         }
-        (Browser.shared.regularWindow ?? Browser.shared.openWindow()).open(url, in: .newTab)
+        Browser.shared.openFromOutside(url)
         return .result()
     }
 }

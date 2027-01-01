@@ -9,13 +9,13 @@ nonisolated enum Unpacker {
 
     static func isCurrent(_ folder: URL) -> Bool { (try? String(contentsOf: folder.appending(path: mark), encoding: .utf8)) == generation }
 
-    /// Reads a folder, a .zip or a .crx as a .zip.
+    /// Reads a folder, a .zip, a .crx or an .xpi as a .zip.
     @concurrent static func archive(from source: URL) async throws -> Data {
         guard (try? source.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
             do { return try ExtensionPackage.archive(from: Data(contentsOf: source)) } catch ExtensionPackage.Problem.notAPackage {
-                throw ExtensionManager.Problem(errorDescription: "Choose an extension folder, a .zip or a .crx file.")
+                throw ExtensionManager.Problem(errorDescription: "Choose an extension folder, a .zip, a .crx or an .xpi file.")
             } catch is ExtensionPackage.Problem {
-                throw ExtensionManager.Problem(errorDescription: "This .crx file is damaged.")
+                throw ExtensionManager.Problem(errorDescription: "This extension file is damaged.")
             }
         }
         guard FileManager.default.fileExists(atPath: source.appending(path: "manifest.json").path(percentEncoded: false)) else {

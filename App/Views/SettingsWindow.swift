@@ -4,7 +4,7 @@ import PontilCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, tabs, pages, blocking, privacy, passwords, account, shortcuts, extensions, importing
+    case general, appearance, tabs, pages, sites, blocking, privacy, passwords, account, shortcuts, extensions, importing
     var id: Self { self }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .tabs: "Tabs"
         case .pages: "Pages"
+        case .sites: "Sites"
         case .blocking: "Ad Blocking"
         case .privacy: "Privacy"
         case .passwords: "Passwords"
@@ -28,6 +29,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette"
         case .tabs: "square.on.square"
         case .pages: "doc.text"
+        case .sites: "globe"
         case .blocking: "shield"
         case .privacy: "hand.raised"
         case .passwords: "key"
@@ -44,6 +46,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: Palette.rose
         case .tabs: Palette.orange
         case .pages: Palette.teal
+        case .sites: Palette.olive
         case .blocking: Palette.ember
         case .privacy: Palette.blue
         case .passwords: Palette.amber
@@ -59,9 +62,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: "Layout, shape and color"
         case .tabs: "Opening, switching and sleeping"
         case .pages: "Text size, reader, video and scripts"
+        case .sites: "Settings, styles and scripts for single sites"
         case .blocking: "Ads, trackers, and anything else in your way"
         case .privacy: "Connections, history and your data"
-        case .passwords: "Saving, filling and importing"
+        case .passwords: "Passwords, passkeys, cards, addresses and notes"
         case .account: "The same browser on every Mac"
         case .shortcuts: "Keys and trackpad gestures"
         case .extensions: "Add and manage extensions"
@@ -72,12 +76,13 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var contents: String {
         switch self {
         case .general: "search engine brave google suggestions default browser startup restore windows new tab downloads folder save quit updates global shortcut"
-        case .appearance: "theme light dark layout sidebar top tabs page frame glass frosted clear density compact roomy roundness corners color tint strength address buttons toolbar start page orb"
-        case .tabs: "new tab position links background close buttons sleep memory peek recent order window last"
+        case .appearance: "theme light dark layout sidebar top tabs page frame glass frosted clear density compact roomy roundness corners color tint strength address buttons toolbar start page mark logo"
+        case .tabs: "new tab position links background close buttons sleep memory peek recent order window last open links space router rules mail slack"
         case .pages: "zoom font size autoplay video sound javascript predictions print backgrounds tab key inspector developer reader paper width"
-        case .blocking: "ads ad blocker adblock trackers block lists filters annoyances cookie banners newsletter chat social buttons rules hide element allow sites ublock easylist youtube"
-        case .privacy: "telemetry connections servers tracking https secure fraud phishing pop-ups popups clean links history clear data cookies cache quit location camera"
-        case .passwords: "passwords logins save autofill csv import touch id"
+        case .sites: "site sites domain per-site javascript reader autoplay video pop-ups zoom user agent chrome firefox edge iphone css styles userstyles stylus scripts userscripts tampermonkey snippets custom code"
+        case .blocking: "ads ad blocker adblock trackers block lists filters annoyances cookie banners newsletter chat social buttons rules own import export undo hide element allow sites ublock easylist youtube"
+        case .privacy: "telemetry connections servers tracking https secure fraud phishing pop-ups popups clean links history clear data cookies cache quit location camera activity memory processes"
+        case .passwords: "passwords passkeys logins sign in save fill autofill csv import export touch id cards credit debit payment addresses notes one-time codes two-factor authenticator 2fa totp generator weak reused leaks never saved"
         case .account: "account sync sign in recovery key username encryption macs devices server"
         case .shortcuts: "keyboard shortcuts keys gestures swipe pinch trackpad"
         case .extensions: "extensions add-ons plugins crx zip xpi chrome web store firefox mozilla safari app store"
@@ -91,6 +96,8 @@ final class SettingsNavigation {
     static let shared = SettingsNavigation()
     var section: SettingsSection? = .general
     var query = ""
+    /// The site whose own rules should come into view.
+    var ruleSite: String?
 }
 
 enum SettingsWindow {
@@ -111,7 +118,7 @@ enum SettingsWindow {
             host.safeAreaRegions = []
             new.contentView = host
             new.title = "Settings"
-            new.minSize = NSSize(width: 760, height: 520)
+            new.minSize = NSSize(width: 760, height: 640)
             new.delegate = delegate
             new.center()
             new.placeControls()
@@ -121,6 +128,12 @@ enum SettingsWindow {
         // The search field waits for a click instead of blinking at once.
         window?.makeFirstResponder(nil)
         NSApp.activate()
+    }
+
+    /// Goes straight to the person's own rules for one site.
+    static func showRules(for site: String) {
+        SettingsNavigation.shared.ruleSite = site
+        show(.blocking)
     }
 }
 
@@ -152,22 +165,31 @@ struct SettingsRoot: View {
             .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
             .accessibilityElement(children: .contain).accessibilityLabel("Sections")
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    HStack(spacing: 16) {
-                        ColorTile(symbol: section.symbol, color: section.color, size: 48)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(section.title).font(Theme.title).accessibilityAddTraits(.isHeader)
-                            Text(section.summary).foregroundStyle(.secondary)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        HStack(spacing: 16) {
+                            ColorTile(symbol: section.symbol, color: section.color, size: 48)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(section.title).font(Theme.title).accessibilityAddTraits(.isHeader)
+                                Text(section.summary).foregroundStyle(.secondary)
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        page(section)
                     }
-                    .padding(.horizontal, 16)
-                    page(section)
+                    .padding(.horizontal, 24).padding(.top, 32).padding(.bottom, 32)
+                    .frame(maxWidth: 720).frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 24).padding(.top, 32).padding(.bottom, 32)
-                .frame(maxWidth: 720).frame(maxWidth: .infinity)
+                .scrollEdgeEffectStyle(.soft, for: .top).id(section)
+                .task(id: navigation.ruleSite) {
+                    guard navigation.ruleSite != nil else { return }
+                    // The page has to be there before it can scroll.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    withAnimation(Theme.spring) { reader.scrollTo(OwnRuleSettings.anchor, anchor: .top) }
+                    navigation.ruleSite = nil
+                }
             }
-            .scrollEdgeEffectStyle(.soft, for: .top).id(section)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop(tint: browser.accent) }
@@ -183,6 +205,7 @@ struct SettingsRoot: View {
         case .appearance: AppearanceSettings()
         case .tabs: TabSettings()
         case .pages: PageSettings()
+        case .sites: SiteSettingsView()
         case .blocking: BlockingSettings()
         case .privacy: PrivacySettings()
         case .passwords: PasswordSettings()
@@ -322,7 +345,7 @@ private struct AppearanceSettings: View {
                 }
             }
             Section("Start page") {
-                SwitchRow("Glass orb", isOn: $browser.settings.startShowsOrb)
+                SwitchRow("Pontil's mark", isOn: $browser.settings.startShowsOrb)
                 SwitchRow("Pinned pages", isOn: $browser.settings.startShowsPins)
                 SwitchRow("Tabs from other Macs", isOn: $browser.settings.startShowsOtherMacs)
             }
@@ -378,6 +401,7 @@ private struct TabSettings: View {
                 SwitchRow("⌘-click opens links in front", "Hold ⇧ as well to do the opposite", isOn: $browser.settings.opensLinksInFront)
                 SwitchRow("⇧-click peeks at a link", "Opens the page over the current one, for a quick look", isOn: $browser.settings.shiftClickPeeks)
             }
+            LinkRuleSettings()
             Section("Switching and closing") {
                 SwitchRow("\(Command.nextTab.combo?.symbols ?? "⌃⇥") goes to the last tab you used", "When off, it goes down the list", isOn: $browser.settings.switchesTabsByRecency)
                 SwitchRow("Always show close buttons", isOn: $browser.settings.alwaysShowsCloseButtons)
@@ -478,6 +502,9 @@ private struct PrivacySettings: View {
             Section("Everything Pontil itself connects to") {
                 ForEach(Connection.all) { connection in ConnectionRow(connection: connection) }
             }
+            Section {
+                SettingRow("Activity", "Pontil's memory, tabs and blocking, measured live on this Mac") { Button("Show Activity") { ActivityWindow.show() }.buttonStyle(.standard) }
+            }
             Section("History") {
                 SwitchRow("Remember pages I visit", isOn: $browser.settings.remembersHistory)
                 SwitchRow("Clear everything when I quit", "History and website data, which signs you out of websites", isOn: $browser.settings.clearsOnQuit)
@@ -564,18 +591,7 @@ private struct BlockingSettings: View {
                     Button("Add") { allow() }.buttonStyle(.standard).disabled(AddressParser.host(in: newSite) == nil)
                 }
             }
-            Section {
-                VStack(alignment: .leading, spacing: Theme.margin) {
-                    TextEditor(text: $browser.settings.ownFilters)
-                        .font(.system(size: 12, design: .monospaced)).scrollContentBackground(.hidden).autocorrectionDisabled()
-                        .padding(.horizontal, 6).padding(.vertical, Theme.margin).frame(height: 148)
-                        .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
-                        .accessibilityLabel("Your own rules")
-                    if let problem = blocker.ownProblems.first { Text("Pontil can't use this rule: \(problem)").font(Theme.small).foregroundStyle(Careful()).lineLimit(2) }
-                }
-            } header: { Text("Your own rules") } footer: {
-                Text("One per line, in uBlock Origin's format, such as example.com##.banner. To hide something without typing, click the shield next to the address.")
-            }
+            OwnRuleSettings()
         }
     }
 
@@ -600,90 +616,6 @@ private struct BlockingSettings: View {
         @Environment(Browser.self) private var browser
         var body: some View {
             SwitchRow(list.name, list.summary.isEmpty ? nil : list.summary, isOn: Binding(get: { browser.blocker.isOn(list) }, set: { browser.blocker.set(list, isOn: $0) }))
-        }
-    }
-}
-
-// MARK: Passwords
-
-private struct PasswordSettings: View {
-    @Environment(Browser.self) private var browser
-    @State private var query = ""
-    @State private var shown: (id: String, password: String)?
-    @State private var message: String?
-
-    var body: some View {
-        @Bindable var browser = browser
-        let vault = browser.passwords
-        Groups {
-            Section {
-                SwitchRow("Offer to save and fill passwords", "Encrypted on this Mac, and again before syncing", isOn: $browser.settings.savesPasswords)
-                SettingRow("Import passwords", message ?? "Reads the CSV file that other browsers and password managers export") {
-                    Button("Choose File…") { importFile() }.buttonStyle(.standard)
-                }
-            }
-            Section("Saved passwords") {
-                if vault.isLocked {
-                    Caption("Pontil can't open its Keychain item", "Quit and reopen Pontil, then allow access when macOS asks")
-                } else if vault.logins.isEmpty {
-                    Text("No saved passwords yet").foregroundStyle(.secondary)
-                } else {
-                    TextField("Search passwords", text: $query).field()
-                    ForEach(vault.logins.filter { query.isEmpty || $0.host.localizedCaseInsensitiveContains(query) || $0.username.localizedCaseInsensitiveContains(query) }) { login in
-                        HStack(spacing: Theme.inset) {
-                            AddressIcon(url: URL(string: "https://\(login.host)")!, size: 24)
-                            SettingRow(login.host, login.username.isEmpty ? "No username" : login.username) {
-                                if shown?.id == login.id { Text(shown?.password ?? "").font(.system(size: 13, design: .monospaced)).textSelection(.enabled) }
-                                HStack(spacing: 0) {
-                                    Button(shown?.id == login.id ? "Hide" : "Show", systemImage: shown?.id == login.id ? "eye.slash" : "eye") { toggle(login) }.help("Show or hide")
-                                    Button("Copy", systemImage: "doc.on.doc") { copy(login) }.help("Copy")
-                                    Button("Delete", systemImage: "trash") { Task { await vault.remove(login) } }.help("Delete")
-                                }
-                                .buttonStyle(QuietButtonStyle())
-                            }
-                        }
-                    }
-                }
-            }
-            if !browser.settings.neverSaveSites.isEmpty {
-                Section("Never saved") {
-                    ForEach(browser.settings.neverSaveSites.sorted(), id: \.self) { site in
-                        SettingRow(site) { Button("Remove") { browser.settings.neverSaveSites.remove(site) }.buttonStyle(.standard) }
-                    }
-                }
-            }
-        }
-        .task { await vault.load() }
-    }
-
-    private func toggle(_ login: SavedLogin) {
-        guard shown?.id != login.id else { return shown = nil }
-        Task { if let password = await browser.passwords.reveal(login, reason: "show a saved password") { shown = (login.id, password) } }
-    }
-
-    private func copy(_ login: SavedLogin) {
-        Task {
-            guard let password = await browser.passwords.reveal(login, reason: "copy a saved password") else { return }
-            let board = NSPasteboard.general
-            board.clearContents()
-            board.setString(password, forType: .string)
-            // Clipboard managers that respect this mark will not record it.
-            board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
-            let change = board.changeCount
-            message = "Copied. The clipboard clears in one minute."
-            try? await Task.sleep(for: .seconds(60))
-            if board.changeCount == change { board.clearContents() }
-            message = nil
-        }
-    }
-
-    private func importFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        guard panel.runModal() == .OK, let file = panel.url else { return }
-        Task {
-            let count = (try? await browser.passwords.importCSV(file)) ?? 0
-            message = count == 0 ? "No passwords found in that file." : "Imported \(count) passwords. Delete the file now: anyone can read it."
         }
     }
 }

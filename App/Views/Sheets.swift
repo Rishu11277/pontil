@@ -105,7 +105,7 @@ struct WelcomeView: View {
     var body: some View {
         @Bindable var browser = browser
         VStack(spacing: 24) {
-            Orb(tint: window.tint).frame(width: 96, height: 96).padding(.top, 8)
+            Mark(tint: window.tint).frame(width: 152, height: 152).padding(.bottom, -12)
             VStack(spacing: 8) {
                 Text("Welcome to Pontil").font(Theme.title)
                 Text("Fast, quiet and yours to shape.").foregroundStyle(.secondary)

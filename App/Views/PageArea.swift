@@ -198,7 +198,7 @@ struct StartPage: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            if browser.settings.startShowsOrb || window.isPrivate { Orb(tint: window.tint).frame(width: 96, height: 96) }
+            if browser.settings.startShowsOrb || window.isPrivate { Mark(tint: window.tint).frame(width: 168, height: 168).padding(.bottom, -12) }
             if window.isPrivate {
                 VStack(spacing: 8) {
                     Text("Private Window").font(Theme.title)
@@ -276,28 +276,5 @@ private struct StartField: View {
             content()
         }
         .padding(.horizontal, 16).frame(width: 448, height: 48)
-    }
-}
-
-/// Molten glass at the end of the rod: Pontil's mark, drawn live in the Space's color.
-struct Orb: View {
-    let tint: Color
-
-    var body: some View {
-        GeometryReader { proxy in
-            let side = min(proxy.size.width, proxy.size.height)
-            Circle()
-                .fill(
-                    EllipticalGradient(
-                        colors: [.white.opacity(0.95), tint.opacity(0.75), tint], center: UnitPoint(x: 0.36, y: 0.28),
-                        startRadiusFraction: 0, endRadiusFraction: 0.75))
-                .overlay {
-                    Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: side * 0.018)
-                }
-                .glassEffect(.clear, in: .circle)
-                .shadow(color: tint.opacity(0.45), radius: side * 0.22, y: side * 0.1)
-                .frame(width: side, height: side)
-        }
-        .accessibilityHidden(true)
     }
 }

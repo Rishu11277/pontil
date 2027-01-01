@@ -54,6 +54,7 @@ final class WindowModel: NSObject, Identifiable {
     @ObservationIgnored private var leftTab: UUID?
     var find: FindState?
     var library: LibrarySection?
+    var downloadsPanel: DownloadsOpening?
     var isAssistantVisible = false
     let assistant = Assistant()
     private(set) var peek: Tab?
@@ -207,7 +208,7 @@ final class WindowModel: NSObject, Identifiable {
         if previous !== tab {
             find = nil
             previous?.lastActive = .now
-            previous?.offeredLogin = nil
+            previous?.vault.close()
         }
         selection[tab.spaceID] = tab.id
         recency.removeAll { $0 == tab.id }
@@ -481,7 +482,6 @@ final class WindowModel: NSObject, Identifiable {
         withAnimation(Theme.quick) {
             openPanel = nil
             // The field has to be on screen to type in it.
-            if place == .address, !isSidebarShown { isSidebarPeeking = true }
             commandBar = CommandBarModel(window: self, place: place, opensNewTab: !isEditing)
         }
         controller?.showWindow(nil)
@@ -516,6 +516,19 @@ final class WindowModel: NSObject, Identifiable {
     func toggleLibrary(_ section: LibrarySection) {
         withAnimation(Theme.quick) { library = library == section ? nil : section }
     }
+
+    // MARK: Downloads
+
+    enum DownloadsOpening { case byItself, byHand }
+
+    /// A download started. The panel opens so that it is clear, unless the person is looking at the full list.
+    func showDownloads() {
+        guard library != .downloads, downloadsPanel == nil else { return }
+        withAnimation(Theme.spring) { downloadsPanel = .byItself }
+    }
+
+    func toggleDownloads() { withAnimation(Theme.quick) { downloadsPanel = downloadsPanel == nil ? .byHand : nil } }
+    func hideDownloads() { withAnimation(Theme.quick) { downloadsPanel = nil } }
 
     func toggleAssistant() {
         // It never works out of sight.
@@ -568,9 +581,13 @@ final class WindowModel: NSObject, Identifiable {
 
     /// Escape closes one thing at a time, from the top down.
     func dismissTopmost() -> Bool {
+        let vault = (peek ?? currentTab)?.vault
         if commandBar != nil { hideCommandBar(goesBack: true) }
+        else if vault?.passkey != nil { vault?.dismissPasskey() }
+        else if vault?.menu != nil { vault?.closeMenu() }
         else if peek != nil { closePeek() }
         else if find != nil { hideFind() }
+        else if downloadsPanel != nil { hideDownloads() }
         else if library != nil { withAnimation(Theme.quick) { library = nil } }
         else if currentTab?.reader != nil { currentTab?.toggleReader() }
         else if isAssistantVisible { toggleAssistant() }

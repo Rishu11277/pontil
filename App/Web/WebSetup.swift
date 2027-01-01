@@ -11,6 +11,10 @@ enum WebSetup {
     private static let bridge = ScriptBridge()
     private static let pageScript = WKUserScript(
         source: resource("Page"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+    private static let vaultScript = WKUserScript(source: resource("Vault"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+    /// Runs inside the page, because that is where pages look for passkeys. It can only ask questions.
+    private static let passkeyScript = WKUserScript(source: resource("Passkeys"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    private static let passkeyBridge = PasskeyBridge()
 
     static func resource(_ name: String) -> String {
         guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
@@ -29,6 +33,9 @@ enum WebSetup {
         let controller = WKUserContentController()
         controller.addUserScript(pageScript)
         controller.add(bridge, contentWorld: world, name: "pontil")
+        controller.addUserScript(vaultScript)
+        controller.addScriptMessageHandler(passkeyBridge, contentWorld: world, name: "passkeys")
+        if Browser.shared.settings.offersPasskeys { controller.addUserScript(passkeyScript) }
         return controller
     }
 
@@ -65,7 +72,7 @@ enum WebSetup {
     }
 }
 
-/// Receives messages from Page.js and hands them to the right tab.
+/// Receives messages from Page.js and Vault.js and hands them to the right tab.
 private final class ScriptBridge: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let tab = (message.webView as? PontilWebView)?.tab, let body = message.body as? [String: Any],
@@ -99,30 +106,8 @@ private final class ScriptBridge: NSObject, WKScriptMessageHandler {
             }
         case "pick" where frame.isMainFrame:
             tab.picked(body)
-        case "login-focus":
-            guard let site = LoginSite(frame, page: tab.url) else { return }
-            let isNew = body["isNew"] as? Bool ?? false
-            Task { tab.offeredLogin = await Browser.shared.passwords.offerToFill(site, frame: frame, isNew: isNew) }
-        case "login-blur":
-            // Clicking the offer itself moves focus away first, so give the click time to land.
-            Task {
-                try? await Task.sleep(for: .milliseconds(350))
-                if case .fill = tab.offeredLogin?.kind { tab.offeredLogin = nil }
-                if case .suggest = tab.offeredLogin?.kind { tab.offeredLogin = nil }
-            }
-        case "login-submit":
-            guard !tab.isPrivate, let site = LoginSite(frame, page: tab.url), let password = body["password"] as? String,
-                !password.isEmpty
-            else { return }
-            let login = PendingLogin(site: site, username: body["username"] as? String ?? "", password: password)
-            tab.pendingLogin = login
-            // Many sites sign in without loading a new page, so do not wait for one forever.
-            Task {
-                try? await Task.sleep(for: .seconds(3))
-                guard let pending = tab.pendingLogin, pending.id == login.id, !tab.isLoading else { return }
-                tab.pendingLogin = nil
-                tab.offeredLogin = await Browser.shared.passwords.offerToSave(pending)
-            }
+        case "field", "field-moved", "field-typed", "field-key", "field-left", "login-name", "login-submit", "card-typed":
+            tab.vault.receive(type, body, from: frame)
         default: break
         }
     }

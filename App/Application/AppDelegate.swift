@@ -49,11 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func open(_ urls: [URL]) {
-        for url in urls {
-            let window = browser.regularWindow ?? browser.openWindow()
-            window.open(url, in: .newTab)
-            window.controller?.showWindow(nil)
-        }
+        for url in urls { browser.openFromOutside(url).window?.controller?.showWindow(nil) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -68,9 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if active > 0 {
             let alert = NSAlert()
             alert.messageText = active == 1 ? "A download is still running." : "\(active) downloads are still running."
-            alert.informativeText = "Quitting now stops \(active == 1 ? "it" : "them")."
+            let stays = browser.downloads.active.allSatisfy(\.canPause)
+            alert.informativeText = stays ? "You can continue \(active == 1 ? "it" : "them") the next time you open Pontil." : "Quitting now stops \(active == 1 ? "it" : "them")."
             alert.addButton(withTitle: "Keep Downloading")
-            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+            alert.addButton(withTitle: stays ? "Quit and Pause" : "Quit Anyway").hasDestructiveAction = !stays
             if alert.runModal() == .alertFirstButtonReturn {
                 Updater.shared.cancelRestart()
                 return .terminateCancel

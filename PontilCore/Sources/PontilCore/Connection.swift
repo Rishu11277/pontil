@@ -26,6 +26,9 @@ public struct Connection: Identifiable, Sendable {
             id: "extensions", name: "Extension stores", reason: "Downloads extensions you add from Chrome's and Firefox's stores, and asks once a day for newer versions of them.",
             servers: ["addons.mozilla.org", "clients2.google.com", "clients2.googleusercontent.com"]),
         .init(
+            id: "leaks", name: "Password leaks", reason: "Only when you click Check for Leaks. Sends the first five letters of each password's fingerprint, never the password.",
+            servers: ["api.pwnedpasswords.com"]),
+        .init(
             id: "sync", name: "Sync", reason: "Only with an account. Everything is encrypted on your Mac first, so the server can't read it.",
             servers: ["pontil-sync.anoni69035-2ea.workers.dev"]),
         .init(

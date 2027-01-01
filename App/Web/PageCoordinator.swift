@@ -25,7 +25,11 @@ final class PageCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let url = action.request.url, let window = tab.window else { return (.cancel, preferences) }
         if action.shouldPerformDownload { return (.download, preferences) }
         let settings = Browser.shared.settings
-        preferences.allowsContentJavaScript = settings.runsJavaScript
+        // A frame follows the page around it.
+        let isFrame = action.targetFrame?.isMainFrame == false, site = settings.site(for: isFrame ? webView.url : url)
+        preferences.allowsContentJavaScript = site.runsJavaScript ?? settings.runsJavaScript
+        preferences.apply(site, to: webView)
+        if !isFrame, action.targetFrame != nil { tab.allowPopUps(on: url) }
         preferences.preferredHTTPSNavigationPolicy = switch settings.httpsMode {
         case .prefer: .automaticFallbackToHTTP
         case .strict: .errorOnFailure

@@ -5,15 +5,16 @@ import WebKit
 
 @testable import Pontil
 
-/// Drives the real browser, in real windows, against a small local website that CI serves.
+/// Drives the real browser, in real windows, against a small local website. Other files extend this suite, so that only one
+/// test at a time has the browser.
 @Suite(.serialized) struct BrowserTests {
     let browser = Browser.shared
     let site = URL(string: ProcessInfo.processInfo.environment["PONTIL_SITE"] ?? "http://localhost:8080")!
 
-    private func page(_ name: String) -> URL { site.appending(path: name) }
+    func page(_ name: String) -> URL { site.appending(path: name) }
 
     /// Waits until something becomes true, checking often.
-    private func until(_ what: Comment, seconds: Double = 15, location: SourceLocation = #_sourceLocation, _ check: () async -> Bool) async throws {
+    func until(_ what: Comment, seconds: Double = 15, location: SourceLocation = #_sourceLocation, _ check: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {
             if await check() { return }
@@ -23,21 +24,21 @@ import WebKit
         throw CancellationError()
     }
 
-    private func newWindow(isPrivate: Bool = false) async throws -> WindowModel {
+    func newWindow(isPrivate: Bool = false) async throws -> WindowModel {
         try await until("Pontil has started") { !browser.spaces.isEmpty && browser.windows.count > 0 }
         browser.settings = SharedSettings()
         return browser.openWindow(isPrivate: isPrivate)
     }
 
-    private func loaded(_ tab: Tab, _ title: String) async throws {
+    func loaded(_ tab: Tab, _ title: String) async throws {
         try await until("\(title) loads") { tab.title == title && !tab.isLoading }
     }
 
-    private func script(_ tab: Tab, _ source: String) async throws -> Any? {
+    func script(_ tab: Tab, _ source: String) async throws -> Any? {
         try await tab.webView?.callAsyncJavaScript(source, contentWorld: .page)
     }
 
-    private func close(_ window: WindowModel) { window.controller?.window?.close() }
+    func close(_ window: WindowModel) { window.controller?.window?.close() }
 
     @Test func loadsPagesAndGoesBack() async throws {
         let window = try await newWindow()
@@ -377,8 +378,6 @@ import WebKit
         #expect(!LoginSite(host: "example.com").accepts("accounts.example.com"))
         #expect(!LoginSite(host: "evilexample.com").accepts("example.com"))
         #expect(!LoginSite(host: "example.com.evil.org").accepts("example.com"))
-        let one = PasswordVault.strongPassword()
-        #expect(one.count == 20 && one != PasswordVault.strongPassword())
     }
 
     @Test func savesAndFindsPasswords() async throws {
@@ -678,7 +677,7 @@ import WebKit
         NSApp.sendEvent(try event(.leftMouseDown))
     }
 
-    private func press(_ window: WindowModel, _ key: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws {
+    func press(_ window: WindowModel, _ key: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws {
         let host = try #require(window.controller?.window)
         host.makeKeyAndOrderFront(nil)
         for type in [NSEvent.EventType.keyDown, .keyUp] {

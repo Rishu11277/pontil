@@ -9,13 +9,16 @@ struct RootView: View {
     private var isTop: Bool { browser.settings.layout == .top }
     private var isDocked: Bool { !isTop && window.isSidebarVisible }
 
+    /// Without tabs on top or a sidebar, a slim bar keeps the window's buttons and the address in view.
+    private var isSlim: Bool { !isTop && !window.isSidebarVisible }
+
     /// Whether the page runs under the sidebar or bar, which then needs glass of its own to stay readable.
-    private var isOverPage: Bool { browser.settings.pageFrame == .edgeToEdge && window.currentTab != nil || !isTop && !window.isSidebarVisible }
+    private var isOverPage: Bool { browser.settings.pageFrame == .edgeToEdge && window.currentTab != nil }
 
     /// How much of the page the floating glass covers, so WebKit can lay out around it.
     private var insets: EdgeInsets {
         EdgeInsets(
-            top: isTop ? Theme.control + Theme.margin * 2 : 0,
+            top: isTop || isSlim ? Theme.control + Theme.margin * 2 : 0,
             leading: isDocked ? window.sidebarWidth + Theme.margin * 2 : 0, bottom: 0,
             trailing: window.isAssistantVisible ? AssistantPanel.width + Theme.margin * 2 : 0)
     }
@@ -29,9 +32,6 @@ struct RootView: View {
         .tint(window.tint)
         .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }
         .sheet(isPresented: Bindable(Welcome.shared)[isPresentedIn: window.id]) { WelcomeView(window: window).tint(window.tint) }
-        .onChange(of: window.isSidebarShown || isTop, initial: true) { _, isShown in
-            (window.controller?.window as? BrowserWindow)?.areControlsVisible = isShown
-        }
         .dropDestination(for: URL.self) { urls, _ in
             let pages = urls.filter { $0.isWeb || $0.isFileURL }
             for url in pages { window.open(url, in: .newTab) }
@@ -62,12 +62,15 @@ struct RootView: View {
     }
 
     @ViewBuilder private var chrome: some View {
+        if isSlim, !window.isSidebarPeeking {
+            SlimBar(window: window).modifier(OverPage(isActive: isOverPage)).padding(Theme.margin).transition(.opacity)
+        }
         if isTop {
             TopBar(window: window).modifier(OverPage(isActive: isOverPage)).padding(Theme.margin).transition(.move(edge: .top).combined(with: .opacity))
         } else if window.isSidebarShown {
             Sidebar(window: window)
                 .frame(width: window.sidebarWidth)
-                .modifier(OverPage(isActive: isOverPage))
+                .modifier(OverPage(isActive: isOverPage || isSlim))
                 .padding(Theme.margin)
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .onHover { if !$0, window.isSidebarPeeking, window.commandBar == nil { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
@@ -94,19 +97,23 @@ struct RootView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
         }
         VStack(alignment: .trailing, spacing: 8) {
+            if window.downloadsPanel != nil, !isDocked { DownloadsPanel(window: window).transition(.move(edge: .top).combined(with: .opacity)) }
             if window.find != nil { FindBar(window: window).transition(.move(edge: .top).combined(with: .opacity)) }
-            if let tab = window.currentTab, let offer = tab.offeredLogin {
-                LoginOfferView(tab: tab, offer: offer).id(offer.id).transition(.move(edge: .top).combined(with: .opacity))
-            }
             if !window.isPrivate, let tab = window.currentTab, let item = tab.storeOffer, StoreItem(page: tab.url) == item {
                 StoreOffer(window: window, item: item).transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(Theme.quick, value: window.currentTab?.offeredLogin?.id)
         .animation(Theme.quick, value: window.currentTab?.picking == nil)
         .animation(Theme.quick, value: window.currentTab?.storeOffer)
         .padding(16).padding(insets)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+
+        if window.downloadsPanel != nil, isDocked {
+            // Next to its button at the bottom of the sidebar.
+            DownloadsPanel(window: window).padding(16).padding(insets)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
 
         if let tab = window.currentTab, let picking = tab.picking {
             PickerBar(tab: tab, picking: picking)
@@ -122,7 +129,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity).transition(.move(edge: .bottom).combined(with: .opacity))
                     .accessibilityAddTraits(.isStaticText)
             } else if let link = window.visibleTabs.lazy.compactMap(\.hoveredLink).first ?? window.peek?.hoveredLink, window.commandBar == nil,
-                browser.settings.showsLinkAddresses
+                browser.settings.showsLinkAddresses, window.downloadsPanel == nil || !isDocked
             {
                 Text(link.absoluteString).font(Theme.small).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, Theme.inset).frame(height: 24).glassEffect(Theme.glass, in: .rect(cornerRadius: Theme.tileRadius))
@@ -134,6 +141,26 @@ struct RootView: View {
         .allowsHitTesting(false)
 
         if let tab = window.peek { PeekView(window: window, tab: tab).transition(.scale(scale: 0.94).combined(with: .opacity)) }
+
+        if let tab = window.peek ?? window.currentTab { vaultPanels(tab) }
+    }
+}
+
+extension RootView {
+    /// The vault's questions come last, so that nothing on the page or in the window can cover them.
+    @ViewBuilder fileprivate func vaultPanels(_ tab: Tab) -> some View {
+        VaultOverlay(window: window, tab: tab)
+        VStack(alignment: .trailing, spacing: 8) {
+            if let request = tab.vault.passkey {
+                PasskeyCard(vault: tab.vault, request: request).id(request.id).transition(.move(edge: .top).combined(with: .opacity))
+            } else if let offer = tab.vault.offer {
+                LoginOfferView(tab: tab, offer: offer).id(offer.id).transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.quick, value: tab.vault.passkey?.id)
+        .animation(Theme.quick, value: tab.vault.offer?.id)
+        .padding(16).padding(insets)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }
 

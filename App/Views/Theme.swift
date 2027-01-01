@@ -61,6 +61,7 @@ enum Palette {
     static let indigo = Color(hex: 0x5B5BD6)
     static let purple = Color(hex: 0x8F48CF)
     static let brown = Color(hex: 0x8A5A3A)
+    static let olive = Color(hex: 0x5A7410)
 }
 
 extension Color {

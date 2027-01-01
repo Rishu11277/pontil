@@ -4,7 +4,6 @@ import SwiftUI
 
 /// A window without a title bar. Its close button lines up with the icons in the column below it.
 class PlainWindow: NSWindow {
-    var areControlsVisible = true { didSet { for button in controls { button.isHidden = !areControlsVisible } } }
     /// The middle of the close button, from the window's top left corner.
     private let origin = CGPoint(x: Theme.margin + Theme.inset + 7, y: Theme.margin + Theme.control / 2)
 

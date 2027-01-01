@@ -34,7 +34,19 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 - Repairs pages that refuse to work without ads, hides ads that only their words give away, and stops pop-ups
 - Cookie banners, newsletter pop-ups, chat bubbles and other annoyances are one switch each, off until you want them
 - The shield next to the address shows what was blocked. From there you can hide anything on a page with a click
-- Your own rules, in uBlock Origin's format
+- Your own rules, in uBlock Origin's format. Switch each one on or off, undo it, or export them all as plain text
+
+**Passwords, passkeys and cards**
+- Saves and fills passwords, passkeys, cards, addresses and one-time codes, right under the field you're in
+- Opens with Touch ID. Everything is encrypted on your Mac with a key from the Keychain, and passkeys never leave the vault
+- Finds weak and reused passwords on your Mac, and leaked ones without sending any password
+- Imports from and exports to the CSV files that other browsers and password managers use
+
+**Yours to change**
+- Settings for each site: ads, zoom, JavaScript, reader, autoplay, pop-ups, and which browser the site thinks it's talking to
+- Your own CSS and JavaScript for any site, without an extension
+- Links from other apps open in the Space you choose, such as `github.com` in Work
+- A live Activity window shows what every tab uses, which tabs sleep and what was blocked. Save or print it as a receipt
 
 **No telemetry**
 - Pontil never reports what you do, how you use it, or that you use it at all
@@ -42,12 +54,13 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 - Prefers encrypted connections, strips tracking codes from links, and keeps nothing from private windows
 
 **Full sync, end to end encrypted**
-- Spaces, pins, bookmarks, history, open tabs, passwords, extensions, shortcuts and settings
+- Spaces, pins, bookmarks, history, open tabs, extensions, settings, your own styles and scripts, and everything in the vault
 - Everything is encrypted on your Mac before it leaves. The server only stores unreadable data
 - A recovery key gets you back in if you forget your password
 
 **Everyday tools**
-- Reader, passwords with Touch ID, resumable downloads, PDF export, web inspector
+- Downloads that show their name, progress, speed and time left, and that you can pause and continue even after a restart
+- Reader, PDF export, web inspector
 - Extensions from the Chrome Web Store and Firefox Add-ons, web extensions made for Safari, or a folder, `.zip`, `.crx` or `.xpi` file
 - Updates itself. Every new version has to carry the developer's signature, or Pontil refuses it
 
@@ -80,12 +93,13 @@ Every command can be changed under Settings › Shortcuts.
 | Copy link without trackers | ⇧⌘C | Assistant | ⇧⌘A |
 | Pin page | ⇧⌘D | Picture in Picture | ⌥⌘P |
 | Hide something on a page | ⇧⌘H | Find on page | ⌘F |
+| Passwords | ⌥⌘L | Activity | ⌥⌘M |
 
 Swipe with two fingers on a page to go back or forward, or over the sidebar to change Space.
 
 ## What it can't do
 
-- **Passkeys from iCloud Keychain and web push notifications.** Apple only allows these for apps it has approved.
+- **Passkeys from iCloud Keychain and web push notifications.** Apple only allows these for apps it has approved. Passkeys you make in Pontil work in Pontil.
 - **Rewrite traffic.** WebKit lets no browser change what a site sends. The few filters that need it, such as `replace=` and `header=`, are left out.
 - **Some Chrome and Firefox extensions.** WebKit lacks parts of their extension systems. Pontil tells you what an extension can't use before you add it.
 - **Sync cookies.** You sign in to each website once per Mac, as in Chrome.

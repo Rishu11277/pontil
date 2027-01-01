@@ -89,30 +89,6 @@
     setInterval(update, 1500);
   }
 
-  // Sign-in forms.
-  const isPassword = (node) => node instanceof HTMLInputElement && node.type === "password" && !node.disabled && !node.readOnly;
-  const visible = (node) => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
-  const passwords = (root) => [...root.querySelectorAll("input[type=password]")].filter((node) => isPassword(node) && visible(node));
-  const usernameFor = (password) => {
-    const root = password?.form ?? document;
-    const fields = [...root.querySelectorAll("input")].filter((node) =>
-      ["text", "email", "tel", "url", ""].includes(node.getAttribute("type")?.toLowerCase() ?? "") && visible(node) && !node.disabled);
-    if (!password) return fields.find((node) => /\b(username|email)\b/.test(node.autocomplete)) ?? null;
-    const before = fields.filter((node) => password.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
-    return before.find((node) => /\b(username|email)\b/.test(node.autocomplete)) ?? before.at(-1) ?? null;
-  };
-  const isNew = (field) => field.autocomplete === "new-password" || passwords(field.form ?? document).length > 1;
-
-  document.addEventListener("focusin", (event) => {
-    if (!event.isTrusted) return;
-    const field = event.composedPath()[0];
-    if (isPassword(field)) post({ type: "login-focus", isNew: isNew(field) });
-    else if (field instanceof HTMLInputElement && (field === usernameFor(passwords(document)[0]))) post({ type: "login-focus", isNew: false });
-  }, true);
-  document.addEventListener("focusout", (event) => {
-    if (event.isTrusted && event.target instanceof HTMLInputElement) post({ type: "login-blur" });
-  }, true);
-
   // Whether leaving now could lose something the person wrote.
   let hasTyped = false;
   document.addEventListener("input", (event) => {
@@ -120,21 +96,6 @@
     if (event.isTrusted && !["password", "search", "checkbox", "radio", "range"].includes(node?.type)) hasTyped = true;
   }, { passive: true, capture: true });
   document.addEventListener("submit", () => { hasTyped = false; }, true);
-
-  let lastUsername = "";
-  const capture = () => {
-    const field = passwords(document).findLast((node) => node.value);
-    const name = usernameFor(field)?.value ?? "";
-    if (!field) { if (name) lastUsername = name; return; }
-    post({ type: "login-submit", username: name || lastUsername, password: field.value });
-  };
-  document.addEventListener("submit", (event) => { if (event.isTrusted) capture(); }, true);
-  document.addEventListener("keydown", (event) => {
-    if (event.isTrusted && event.key === "Enter" && event.target instanceof HTMLInputElement) capture();
-  }, true);
-  document.addEventListener("click", (event) => {
-    if (event.isTrusted && event.composedPath().some((node) => node instanceof HTMLButtonElement || (node instanceof HTMLInputElement && ["submit", "button", "image"].includes(node.type)) || node.getAttribute?.("role") === "button")) capture();
-  }, true);
 
   // Many sites wait for one of these files, or complain when it is missing. If it was blocked, Pontil answers in its place.
   const commonFiles = [
@@ -159,22 +120,8 @@
     post({ type: "blocked-file", name, id });
   }, true);
 
-  const setValue = (field, value) => {
-    field.focus();
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
-    for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true }));
-  };
-
   globalThis.pontil = {
     ...globalThis.pontil,
-    fill(username, password) {
-      const field = passwords(document)[0];
-      const user = usernameFor(field);
-      if (user && username) setValue(user, username);
-      if (field) for (const node of isNew(field) ? passwords(field.form ?? document) : [field]) setValue(node, password);
-      return Boolean(user || field);
-    },
-
     fileAnswered(id) { unanswered.get(id)?.dispatchEvent(new Event("load")); },
 
     article() {

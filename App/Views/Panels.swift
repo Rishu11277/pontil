@@ -43,6 +43,7 @@ struct PageControls: View {
                 }
             }
             AmountRow(title: "Zoom", amount: Double(tab.zoom).formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
+            if !tab.isPrivate, tab.url?.isWeb == true { SiteControls(tab: tab) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
                 action(tab.isBookmarked ? "Saved" : "Bookmark", tab.isBookmarked ? "bookmark.fill" : "bookmark") { window.toggleBookmark() }
                 action("Copy Link", "link") { window.copyLink() }
@@ -267,8 +268,11 @@ struct ShieldPanel: View {
             }
             VStack(spacing: 4) {
                 if isOn { row("eye.slash", "Hide something on this page") { tab.startPicking() } }
+                if isOn, let rule = tab.lastHidden, tab.ownRulesHere.contains(rule) { row("arrow.uturn.backward", "Undo the last thing you hid") { tab.undoHiding() } }
                 let hidden = tab.ownRulesHere.count
                 if isOn, hidden > 0 { row("eye", hidden == 1 ? "Show what you hid here" : "Show the \(hidden) things you hid here") { tab.showHiddenAgain() } }
+                let own = OwnRules.read(browser.settings.ownFilters).filter { $0.concerns(tab.host) }.count
+                if own > 0 { row("list.bullet", own == 1 ? "See your rule for this site" : "See your \(own) rules for this site") { SettingsWindow.showRules(for: tab.host) } }
                 row("gearshape", "Block lists and rules") { SettingsWindow.show(.blocking) }
             }
         }
@@ -350,88 +354,6 @@ struct StoreOffer: View {
             }
         }
         .padding(16).frame(width: 320).floating()
-    }
-}
-
-struct LoginOfferView: View {
-    let tab: Tab
-    let offer: LoginOffer
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            switch offer.kind {
-            case .fill(let logins):
-                header("key.fill", "Sign in to \(offer.site.host)")
-                ForEach(logins.prefix(4)) { login in
-                    Button { fill(login) } label: {
-                        HStack(spacing: Theme.inset) {
-                            Image(systemName: "person").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
-                            Text(login.username.isEmpty ? login.host : login.username).lineLimit(1)
-                            Spacer()
-                            Image(systemName: "touchid").font(Theme.symbol).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, Theme.inset).frame(height: Theme.control)
-                    }
-                    .buttonStyle(RowButtonStyle(rest: Theme.rest))
-                }
-            case .suggest(let password):
-                header("key.fill", "Use a strong password?")
-                Text(password).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                HStack {
-                    Button("Use Password") { use(password) }.buttonStyle(.main)
-                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.standard)
-                }
-            case .save(let login, let isUpdate):
-                header("key.fill", isUpdate ? "Update the password for \(login.site.host)?" : "Save the password for \(login.site.host)?")
-                if !login.username.isEmpty { Text(login.username).foregroundStyle(.secondary).lineLimit(1) }
-                HStack {
-                    Button(isUpdate ? "Update" : "Save") { save(login) }.buttonStyle(.main)
-                    Button("Not Now") { tab.offeredLogin = nil }.buttonStyle(.standard)
-                    if !isUpdate {
-                        Spacer()
-                        Button("Never") {
-                            browser.passwords.neverSave(for: login.site)
-                            tab.offeredLogin = nil
-                        }
-                        .buttonStyle(.standard)
-                    }
-                }
-            }
-        }
-        .padding(16).frame(width: 320, alignment: .leading)
-        .floating()
-    }
-
-    private func header(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: Theme.inset) {
-            ColorTile(symbol: symbol, color: Palette.amber)
-            Text(text).font(Theme.heading).lineLimit(2)
-        }
-    }
-
-    private func fill(_ login: SavedLogin) {
-        Task {
-            if let password = await browser.passwords.reveal(login, reason: "fill in your password for \(login.host)") {
-                _ = await tab.fill(login.username, password, in: offer.frame)
-            }
-            tab.offeredLogin = nil
-        }
-    }
-
-    private func use(_ password: String) {
-        Task {
-            _ = await tab.fill("", password, in: offer.frame)
-            tab.offeredLogin = nil
-        }
-    }
-
-    private func save(_ login: PendingLogin) {
-        Task {
-            let saved = await browser.passwords.save(login)
-            tab.offeredLogin = nil
-            tab.window?.show(.init(symbol: saved ? "checkmark" : "exclamationmark.triangle", text: saved ? "Password saved" : "The password could not be saved"))
-        }
     }
 }
 

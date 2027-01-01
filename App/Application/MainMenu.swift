@@ -231,6 +231,8 @@ enum MainMenu {
             system("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
             MenuAction.item(.showDownloads, when: hasWindow) { window?.toggleLibrary(.downloads) },
+            MenuAction.item(.showActivity) { ActivityWindow.show() },
+            MenuAction.item(.showPasswords) { SettingsWindow.show(.passwords) },
             .separator(),
             system("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])

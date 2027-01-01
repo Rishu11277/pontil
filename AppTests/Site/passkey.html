@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Passkeys</title><link rel="stylesheet" href="style.css"></head><body><main><h1>Passkeys</h1><input id="user" autocomplete="username webauthn"></main><script>
+const bytes = (count) => crypto.getRandomValues(new Uint8Array(count));
+let made, publicKey;
+// Starts asking and returns at once. The answer, or the name of the error, ends up in `result`.
+let result = null;
+const note = (promise) => { result = null; promise.then((value) => { result = value; }, (error) => { result = error.name; }); return true; };
+const create = (excluded = []) => note(navigator.credentials.create({ publicKey: {
+  challenge: bytes(32), rp: { id: "localhost", name: "Glass Studio" }, user: { id: new Uint8Array([7, 7, 7]), name: "asha@example.com", displayName: "Asha" },
+  pubKeyCredParams: [{ type: "public-key", alg: -7 }], excludeCredentials: excluded.map((id) => ({ type: "public-key", id })),
+} }).then((credential) => { made = credential; publicKey = credential.response.getPublicKey(); return "made"; }));
+// Checks the signature the way a server would.
+async function verify(credential, challenge) {
+  const answer = credential.response, data = JSON.parse(new TextDecoder().decode(answer.clientDataJSON));
+  const sent = btoa(String.fromCharCode(...challenge)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  if (data.type !== "webauthn.get" || data.challenge !== sent || data.origin !== location.origin) return "wrong data";
+  const der = new Uint8Array(answer.signature), raw = new Uint8Array(64);
+  let at = 2;
+  for (const end of [32, 64]) {
+    const length = der[at + 1]; let part = der.slice(at + 2, at + 2 + length);
+    if (part.length > 32) part = part.slice(part.length - 32);
+    raw.set(part, end - part.length); at += 2 + length;
+  }
+  const signed = new Uint8Array([...new Uint8Array(answer.authenticatorData), ...new Uint8Array(await crypto.subtle.digest("SHA-256", answer.clientDataJSON))]);
+  const key = await crypto.subtle.importKey("spki", publicKey, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, signed) ? "signed in " + [...new Uint8Array(answer.userHandle)] : "wrong signature";
+}
+const signIn = (mediation) => { const challenge = bytes(32); return note(navigator.credentials.get({ mediation, publicKey: { challenge, rpId: "localhost" } }).then((credential) => verify(credential, challenge))); };
+const wrongSite = () => note(navigator.credentials.get({ publicKey: { challenge: bytes(32), rpId: "example.com" } }));
+</script></body></html>

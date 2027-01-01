@@ -3,10 +3,10 @@ import Foundation
 
 /// The kinds of data that live in the local store and travel through encrypted sync.
 public enum RecordKind: String, Codable, Sendable, CaseIterable {
-    case space, pin, bookmark, history, settings, deviceTabs, login, extensionInfo, extensionPart
+    case space, pin, bookmark, history, settings, deviceTabs, login, extensionInfo, extensionPart, passkey, card, address, note, snippet
 
     /// Kinds that are also encrypted inside the local database.
-    var isSensitive: Bool { self == .login }
+    public var isSensitive: Bool { [.login, .passkey, .card, .address, .note].contains(self) }
 }
 
 /// A named context for tabs. An isolated Space keeps its own cookies and logins.
@@ -110,11 +110,16 @@ public struct Login: Codable, Identifiable, Sendable, Hashable {
     public var host: String
     public var username: String
     public var password: String
+    public var note: String?
+    /// The setup key for its one-time codes.
+    public var codeKey: String?
 
-    public init(host: String, username: String, password: String) {
+    public init(host: String, username: String, password: String, note: String? = nil, codeKey: String? = nil) {
         self.host = host
         self.username = username
         self.password = password
+        self.note = note
+        self.codeKey = codeKey
     }
 
     /// The same on every Mac, without spelling out the site or the username.

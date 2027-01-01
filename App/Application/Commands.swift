@@ -55,12 +55,12 @@ struct KeyCombo: Equatable {
 /// Every command that has, or can be given, a keyboard shortcut.
 enum Command: String, CaseIterable, Identifiable {
     case newTab, openAddress, reopenTab, closeTab, duplicateTab, nextTab, previousTab, muteTab, sleepOthers
-    case newWindow, newPrivateWindow, closeWindow, toggleSidebar, togglePlacement
+    case newWindow, newPrivateWindow, closeWindow, toggleSidebar, togglePlacement, showActivity
     case back, forward, reload, hardReload, stop, find, findNext, findPrevious
     case reader, pictureInPicture, assistant, hideElement, zoomIn, zoomOut, actualSize, print, savePDF, inspector
     case copyLink, bookmark, pin, showBookmarks, showHistory, showDownloads
     case split, separateSplit, nextSpace, previousSpace, newSpace
-    case settings
+    case showPasswords, settings
 
     var id: Self { self }
 
@@ -69,7 +69,7 @@ enum Command: String, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .newTab, .openAddress, .reopenTab, .closeTab, .duplicateTab, .nextTab, .previousTab, .muteTab, .sleepOthers: .tabs
-        case .newWindow, .newPrivateWindow, .closeWindow, .toggleSidebar, .togglePlacement, .settings: .windows
+        case .newWindow, .newPrivateWindow, .closeWindow, .toggleSidebar, .togglePlacement, .showPasswords, .showActivity, .settings: .windows
         case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious, .reader, .pictureInPicture, .assistant, .hideElement,
             .zoomIn, .zoomOut, .actualSize, .print, .savePDF, .inspector: .page
         case .copyLink, .bookmark, .pin, .showBookmarks, .showHistory, .showDownloads: .library
@@ -93,6 +93,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .closeWindow: "Close Window"
         case .toggleSidebar: "Show Sidebar"
         case .togglePlacement: "Tabs on Top"
+        case .showActivity: "Activity"
         case .back: "Back"
         case .forward: "Forward"
         case .reload: "Reload Page"
@@ -122,6 +123,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .nextSpace: "Next Space"
         case .previousSpace: "Previous Space"
         case .newSpace: "New Space…"
+        case .showPasswords: "Passwords"
         case .settings: "Settings…"
         }
     }
@@ -139,6 +141,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .newPrivateWindow: .init("n", [.command, .shift])
         case .closeWindow: .init("w", [.command, .shift])
         case .toggleSidebar: .init("s")
+        case .showActivity: .init("m", [.command, .option])
         case .back: .init("[")
         case .forward: .init("]")
         case .reload: .init("r")
@@ -166,6 +169,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .separateSplit: .init("\\", [.command, .shift])
         case .nextSpace: .init(String(UnicodeScalar(NSRightArrowFunctionKey)!), [.command, .option])
         case .previousSpace: .init(String(UnicodeScalar(NSLeftArrowFunctionKey)!), [.command, .option])
+        case .showPasswords: .init("l", [.command, .option])
         case .settings: .init(",")
         case .duplicateTab, .sleepOthers, .togglePlacement, .savePDF, .newSpace: nil
         }

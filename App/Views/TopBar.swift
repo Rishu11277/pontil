@@ -40,6 +40,36 @@ struct TopBar: View {
     }
 }
 
+/// Takes the sidebar's place while it is hidden, so that the window's buttons, the address and the way back stay in view.
+struct SlimBar: View {
+    let window: WindowModel
+
+    var body: some View {
+        HStack(spacing: Theme.margin) {
+            HStack(spacing: 0) {
+                Spacer().frame(width: window.isFullScreen ? 0 : 74)
+                Button("Show Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help(Command.toggleSidebar.hint("Show the sidebar"))
+                NavigationButtons(window: window)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+            AddressField(window: window).frame(minWidth: 180, maxWidth: 440).layoutPriority(1)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ExtensionBar(window: window, isLine: true)
+                Button("New Tab", systemImage: "plus") { window.newTab() }.help(Command.newTab.hint("New tab"))
+                DownloadsButton(window: window)
+                ToolButtons(window: window)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(QuietButtonStyle())
+        .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
+        .frame(height: Theme.control)
+        .accessibilityElement(children: .contain).accessibilityLabel("Toolbar")
+    }
+}
+
 private struct SpaceMenu: View {
     let window: WindowModel
     @Environment(Browser.self) private var browser
