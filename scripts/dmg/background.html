@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- The picture behind the icons in the disk image. Finder shows it at its real size from the top left corner and never scales it,
+     so it is bigger than any window. Everything to read stays in the top 352 points, above Finder's path and status bars.
+     Rendered at 3200 x 1800 into background.png, and at twice that into background@2x.png. -->
+<style>
+  body { margin: 0; width: 3200px; height: 1800px; overflow: hidden; position: relative; font-family: Inter; color: #47363f;
+    background: radial-gradient(circle 165px at 180px 160px, #ffb583aa, #ffb58300), linear-gradient(146deg, #fbe3d6 0, #f6e8e8 369px, #e9e6f3 734px, #e4e4f6 1500px); }
+  div { position: absolute; text-align: center; }
+  svg { position: absolute; left: 0; top: 0; }
+  #title { left: 0; width: 660px; top: 26px; font-weight: 700; font-size: 20px; line-height: 28px; }
+  #note { left: 70px; width: 520px; top: 268px; height: 84px; border-radius: 20px; background: #ffffffa6; }
+  #note b { display: block; font-weight: 700; font-size: 13px; line-height: 18px; margin: 12px 0 3px; }
+  #note span { display: block; font-size: 12.5px; line-height: 18px; color: #6b5661; }
+</style>
+<div id="title">Drag Pontil into Applications</div>
+<svg width="660" height="440" fill="none" stroke="#b9677a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M286 160H364" stroke-dasharray="0.1 10"/><path d="M364 150L376 160L364 170"/>
+</svg>
+<div id="note"><b>First time you open it, macOS will ask you to confirm</b><span>Open Pontil once and click Done. Then go to System Settings,<br>Privacy &amp; Security, scroll down and click Open Anyway.</span></div>
