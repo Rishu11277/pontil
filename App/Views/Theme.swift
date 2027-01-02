@@ -33,10 +33,10 @@ enum Theme {
     static var tileRadius: CGFloat { radius(7) }
 
     // Shades of the text color, for things that react to the pointer.
-    static let rest = 0.05
-    static let hover = 0.08
-    static let pressed = 0.13
-    static let line = 0.07
+    static let rest = 0.06
+    static let hover = 0.10
+    static let pressed = 0.15
+    static let line = 0.08
 
     // Type. Body text is 13 points everywhere.
     static let symbol = Font.system(size: 13, weight: .medium)

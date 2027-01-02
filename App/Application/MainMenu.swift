@@ -6,18 +6,22 @@ final class MenuAction: NSObject, NSMenuItemValidation {
     private let run: () -> Void
     private let isAvailable: () -> Bool
     private let isChecked: (() -> Bool)?
+    /// For items that say what a click does now, such as Show or Hide Sidebar.
+    private let name: (() -> String)?
+    private(set) var command: Command?
 
-    private init(run: @escaping () -> Void, isAvailable: @escaping () -> Bool, isChecked: (() -> Bool)?) {
+    private init(run: @escaping () -> Void, isAvailable: @escaping () -> Bool, isChecked: (() -> Bool)?, name: (() -> String)?) {
         self.run = run
         self.isAvailable = isAvailable
         self.isChecked = isChecked
+        self.name = name
     }
 
     static func item(
         _ title: String, _ combo: KeyCombo? = nil, when isAvailable: @escaping () -> Bool = { true },
-        checked isChecked: (() -> Bool)? = nil, _ run: @escaping () -> Void
+        checked isChecked: (() -> Bool)? = nil, named name: (() -> String)? = nil, _ run: @escaping () -> Void
     ) -> NSMenuItem {
-        let action = MenuAction(run: run, isAvailable: isAvailable, isChecked: isChecked)
+        let action = MenuAction(run: run, isAvailable: isAvailable, isChecked: isChecked, name: name)
         let item = NSMenuItem(title: title, action: #selector(menuItemChosen(_:)), keyEquivalent: combo?.key ?? "")
         item.keyEquivalentModifierMask = combo?.modifiers ?? []
         item.target = action
@@ -27,9 +31,11 @@ final class MenuAction: NSObject, NSMenuItemValidation {
     }
 
     static func item(
-        _ command: Command, when isAvailable: @escaping () -> Bool = { true }, checked: (() -> Bool)? = nil, _ run: @escaping () -> Void
+        _ command: Command, when isAvailable: @escaping () -> Bool = { true }, checked: (() -> Bool)? = nil, named name: (() -> String)? = nil, _ run: @escaping () -> Void
     ) -> NSMenuItem {
-        item(command.title, command.combo, when: isAvailable, checked: checked, run)
+        let result = item(command.title, command.combo, when: isAvailable, checked: checked, named: name, run)
+        (result.target as? MenuAction)?.command = command
+        return result
     }
 
     // Not named `perform`: NSObject already has one, and the menu would call that instead.
@@ -37,6 +43,7 @@ final class MenuAction: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let isChecked { menuItem.state = isChecked() ? .on : .off }
+        if let name { menuItem.title = name() }
         return isAvailable()
     }
 }
@@ -162,7 +169,7 @@ enum MainMenu {
 
     private static var view: NSMenu {
         menu("View", [
-            MenuAction.item(.toggleSidebar, when: hasWindow, checked: { window?.isSidebarVisible == true && browser.settings.layout == .sidebar }) {
+            MenuAction.item(.toggleSidebar, when: hasWindow, named: { window?.isSidebarVisible == true && browser.settings.layout == .sidebar ? "Hide Sidebar" : "Show Sidebar" }) {
                 window?.toggleSidebar()
             },
             MenuAction.item(.togglePlacement, when: hasWindow, checked: { browser.settings.layout == .top }) {
@@ -176,7 +183,7 @@ enum MainMenu {
             MenuAction.item(.reader, when: hasTab, checked: { tab?.reader != nil }) { tab?.toggleReader() },
             MenuAction.item(.translate, when: { tab?.url?.isWeb == true }, checked: { tab?.translation?.isOn == true }) { tab?.translate() },
             MenuAction.item(.pictureInPicture, when: hasTab) { tab?.togglePictureInPicture() },
-            MenuAction.item(.assistant, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
+            MenuAction.item(.assistant, when: hasWindow, checked: { window?.isAssistantVisible == true }) { window?.toggleAssistant() },
             MenuAction.item(.hideElement, when: { tab?.url?.isWeb == true && browser.settings.blocksAds }) { tab?.startPicking() },
             MenuAction.item(.screenshot, when: hasTab) { tab?.startCapturing() },
             .separator(),
@@ -256,6 +263,8 @@ enum MainMenu {
             system("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = result
+        // macOS only adds windows that open later.
+        for window in NSApp.windows where window is BrowserWindow && window.isVisible { NSApp.changeWindowsItem(window, title: window.title, filename: false) }
         return result
     }
 

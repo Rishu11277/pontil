@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// The button for downloads. While something arrives, a ring around it fills up.
 struct DownloadsButton: View {
     let window: WindowModel
+    var isTagged = false
     @Environment(Browser.self) private var browser
 
     var body: some View {
@@ -21,7 +22,8 @@ struct DownloadsButton: View {
                         .padding(2).allowsHitTesting(false).animation(Theme.quick, value: downloads.overallFraction)
                     }
                 }
-                .symbolEffect(.bounce, value: downloads.startCount).help(active.isEmpty ? "Downloads" : active.count == 1 ? "Downloading \(active[0].name)" : "Downloading \(active.count) files")
+                .symbolEffect(.bounce, value: downloads.startCount)
+                .named(active.isEmpty ? "Downloads" : active.count == 1 ? "Downloading \(active[0].name)" : "Downloading \(active.count) files", isTagged: isTagged)
         }
     }
 }
@@ -46,7 +48,7 @@ struct DownloadsPanel: View {
                 ColorTile(symbol: "arrow.down", color: Palette.blue)
                 Text(active == 0 ? "Downloads" : active == 1 ? "Downloading" : "Downloading \(active) files").font(Theme.heading)
                 Spacer(minLength: 8)
-                Button("Close", systemImage: "xmark") { window.hideDownloads() }.buttonStyle(QuietButtonStyle(size: 24))
+                Button("Close", systemImage: "xmark") { window.hideDownloads() }.buttonStyle(QuietButtonStyle(size: 24)).help("Close")
             }
             .padding(.leading, 4).padding(.bottom, 4)
             if items.isEmpty {
@@ -164,7 +166,7 @@ struct DownloadList: View {
     var body: some View {
         let items = browser.downloads.items.filter { (window.isPrivate || !$0.isPrivate) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
         if items.isEmpty {
-            Notice(symbol: "arrow.down", color: Palette.blue, title: "No downloads", text: query.isEmpty ? "Files you download appear here." : "No file has that name.")
+            Notice(symbol: "arrow.down", title: query.isEmpty ? "No downloads yet" : "No matches", text: query.isEmpty ? "Files you download appear here." : "No file has that name.")
         } else {
             ScrollView {
                 LazyVStack(spacing: 4) {

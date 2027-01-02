@@ -31,6 +31,7 @@ struct RootView: View {
         .padding(.top, window.titleBarHeight)
         .ignoresSafeArea()
         .tint(window.tint)
+        .onChange(of: window.title) { _, title in window.controller?.window?.title = title }
         .sheet(item: $window.editingSpace) { SpaceEditor(window: window, space: $0.space).tint(window.tint) }
         .sheet(isPresented: Bindable(Welcome.shared)[isPresentedIn: window.id]) { WelcomeView(window: window).tint(window.tint) }
         .dropDestination(for: URL.self) { urls, _ in

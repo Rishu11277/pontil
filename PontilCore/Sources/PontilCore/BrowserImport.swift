@@ -35,12 +35,12 @@ public enum BrowserImport {
         var found: [BrowserProfile] = []
         for (name, path) in chromium {
             let root = applicationSupport.appending(path: path)
-            let candidates = [root] + folders(in: root).filter {
-                $0.lastPathComponent == "Default" || $0.lastPathComponent.hasPrefix("Profile ")
-            }
+            // Profiles are usually called Default and Profile 1, but they don't have to be.
+            let candidates = [root] + folders(in: root).filter { !["System Profile", "Guest Profile"].contains($0.lastPathComponent) }
             let real = candidates.filter { exists($0.appending(path: "Bookmarks")) || exists($0.appending(path: "History")) }
             for (index, folder) in real.enumerated() {
-                found.append(BrowserProfile(name: index == 0 ? name : "\(name) \(index + 1)", family: .chromium, folder: folder))
+                let owner = real.count > 1 ? profileName(in: folder) : nil
+                found.append(BrowserProfile(name: owner.map { "\(name) (\($0))" } ?? (index == 0 ? name : "\(name) \(index + 1)"), family: .chromium, folder: folder))
             }
         }
         for (name, path) in firefox {
@@ -51,6 +51,16 @@ public enum BrowserImport {
         }
         found.append(BrowserProfile(name: "Safari", family: .safari, folder: library.appending(path: "Safari")))
         return found
+    }
+
+    /// What the person called a profile, to tell several of them apart.
+    private static func profileName(in folder: URL) -> String? {
+        struct Preferences: Decodable {
+            struct Profile: Decodable { var name: String? }
+            var profile: Profile?
+        }
+        guard let data = try? Data(contentsOf: folder.appending(path: "Preferences")), let name = (try? JSONDecoder().decode(Preferences.self, from: data))?.profile?.name else { return nil }
+        return name.isEmpty ? nil : name
     }
 
     public static func read(_ profile: BrowserProfile, limit: Int = 10_000) throws -> ImportedData {

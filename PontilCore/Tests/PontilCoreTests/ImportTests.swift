@@ -69,6 +69,12 @@ import Testing
         }
         let profiles = BrowserImport.profiles(applicationSupport: root, library: root)
         #expect(profiles.map(\.name) == ["Chrome", "Zen", "Safari"])
+        // A second profile, under a name of its own. Then both say whose they are.
+        let school = root.appending(path: "Google/Chrome/School")
+        try FileManager.default.createDirectory(at: school, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: school.appending(path: "Bookmarks"))
+        try Data(#"{"profile":{"name":"Classes"}}"#.utf8).write(to: school.appending(path: "Preferences"))
+        #expect(BrowserImport.profiles(applicationSupport: root, library: root).map(\.name) == ["Chrome", "Chrome (Classes)", "Zen", "Safari"])
         let fromChrome = try BrowserImport.read(profiles[0])
         #expect(fromChrome.history.map(\.title) == ["A"])
         #expect(fromChrome.history.first?.lastVisit == Date(timeIntervalSince1970: 1_755_526_400))

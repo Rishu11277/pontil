@@ -76,7 +76,7 @@ final class Browser {
         await reload(Set(RecordKind.allCases))
         if spaces.isEmpty {
             // Fixed identifiers, so two new Macs that sign in to one account share these instead of doubling them.
-            let first = Space(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "Home", symbol: "circle.hexagongrid", tint: .cobalt, order: 0)
+            let first = Space(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, name: "Home", symbol: "house", tint: .cobalt, order: 0)
             spaces = [first]
             // Dated in the past, so an account's existing copy always wins over this default.
             try? await database.save(first, kind: .space, id: first.id.uuidString, at: Date(timeIntervalSince1970: 1))

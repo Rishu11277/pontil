@@ -157,6 +157,37 @@
       await Promise.race([Promise.all(loaded), new Promise((done) => setTimeout(done, 4000))]);
     },
 
+    /** Which match of some words is selected, and how many there are. Nothing when the page is too big to count quickly. */
+    matches(words) {
+      const wanted = words.toLowerCase().replace(/\s+/g, " "), started = performance.now(), chosen = getSelection()?.rangeCount ? getSelection().getRangeAt(0) : null;
+      if (!wanted || !document.body) return null;
+      const flat = (text) => text.toLowerCase().replace(/\s+/g, " "), blocks = new Map();
+      // Words never run from one paragraph into the next.
+      const block = (node) => {
+        if (!node || node === document.body) return node;
+        if (!blocks.has(node)) blocks.set(node, /^(inline|contents)$/.test(getComputedStyle(node).display) ? block(node.parentElement) : node);
+        return blocks.get(node);
+      };
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), shown = new Map();
+      let text = "", last = null, place = -1;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || !node.data) continue;
+        if (!shown.has(parent)) shown.set(parent, !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA)$/.test(parent.tagName) && parent.checkVisibility({ visibilityProperty: true }));
+        if (!shown.get(parent)) continue;
+        if (performance.now() - started > 120) return null;
+        const around = block(parent);
+        if (around !== last) { text += "\n"; last = around; }
+        if (chosen?.startContainer === node) place = text.length + flat(node.data.slice(0, chosen.startOffset)).length;
+        text += flat(node.data);
+      }
+      let total = 0, index = 0;
+      for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + wanted.length)) {
+        total += 1;
+        if (place >= 0 && at <= place) index = total;
+      }
+      return [index, total];
+    },
     selection() { return String(getSelection() ?? "").trim().slice(0, 500); },
 
     async pictureInPicture() {

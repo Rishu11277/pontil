@@ -448,7 +448,7 @@ final class Tab: NSObject, Identifiable {
             window?.show(.init(symbol: "book", text: "Removed from the reading list"))
         } else {
             Browser.shared.saveForLater(url: url, title: displayTitle)
-            window?.show(.init(symbol: "book.fill", text: "Saved for later"))
+            window?.show(.init(symbol: "book.fill", text: "Added to the reading list"))
             keepCopyIfSaved()
         }
     }
@@ -801,7 +801,7 @@ final class Tab: NSObject, Identifiable {
     func togglePictureInPicture() {
         Task {
             if await call("return await pontil.pictureInPicture()") as? Bool != true {
-                window?.show(.init(symbol: "pip", text: "No video to pop out"))
+                window?.show(.init(symbol: "pip", text: "There's no video on this page"))
             }
         }
     }
@@ -822,6 +822,12 @@ final class Tab: NSObject, Identifiable {
         configuration.backwards = backwards
         configuration.wraps = true
         return (try? await webView?.find(text, configuration: configuration))?.matchFound ?? false
+    }
+
+    /// Which match is selected, and how many there are.
+    func countMatches(_ text: String) async -> (Int, Int) {
+        guard let found = await call("return pontil.matches(words)", ["words": text]) as? [Int], found.count == 2 else { return (0, 0) }
+        return (found[0], found[1])
     }
 
     func clearFind() { Task { _ = await call("getSelection()?.removeAllRanges()") } }

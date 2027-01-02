@@ -485,7 +485,7 @@ import WebKit
         try await until("the Edit menu is there") { NSApp.mainMenu?.items.contains { $0.title == "Edit" } == true }
         let items = all(try #require(NSApp.mainMenu))
         for command in Command.allCases {
-            #expect(items.filter { $0.target is MenuAction && $0.title == command.title }.count == 1, "\(command.title)")
+            #expect(items.filter { ($0.target as? MenuAction)?.command == command }.count == 1, "\(command.title)")
         }
         var seen: [String: String] = [:]
         // macOS adds a few items of its own, such as Emoji & Symbols. Only ours can be checked.

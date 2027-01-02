@@ -8,39 +8,58 @@ struct SpaceEditor: View {
     @Environment(Browser.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var symbol = "sparkles"
+    @State private var symbol = "star"
     @State private var tint = Space.Tint.lagoon
     @State private var isIsolated = false
+    @FocusState private var isNaming: Bool
 
-    private static let symbols = [
-        "circle.hexagongrid", "house", "briefcase", "book", "graduationcap", "heart", "leaf", "flame", "drop", "moon.stars", "sparkles",
-        "music.note", "gamecontroller", "airplane", "cart", "camera", "paintpalette", "hammer", "terminal", "flask", "globe.americas", "pawprint",
-        "cup.and.saucer", "bolt",
+    /// What a Space can look like, and how VoiceOver reads it. None of these is also a button somewhere in Pontil.
+    private static let symbols: [(symbol: String, name: String)] = [
+        ("house", "House"), ("briefcase", "Briefcase"), ("graduationcap", "Graduation cap"), ("book", "Book"), ("heart", "Heart"), ("star", "Star"), ("flag", "Flag"), ("person.2", "People"),
+        ("cart", "Shopping cart"), ("creditcard", "Card"), ("airplane", "Airplane"), ("fork.knife", "Fork and knife"), ("cup.and.saucer", "Cup"), ("dumbbell", "Dumbbell"),
+        ("gamecontroller", "Game controller"), ("music.note", "Music"), ("film", "Film"), ("camera", "Camera"), ("paintpalette", "Paint palette"), ("hammer", "Hammer"), ("terminal", "Terminal"),
+        ("flask", "Flask"), ("chart.bar", "Chart"), ("newspaper", "Newspaper"), ("envelope", "Envelope"), ("globe.americas", "Globe"), ("leaf", "Leaf"), ("pawprint", "Paw print"),
+        ("flame", "Flame"), ("drop", "Drop"), ("bolt", "Bolt"), ("moon.stars", "Moon and stars"),
     ]
+
+    /// An icon from an older version, or one that the assistant chose, stays on offer for its own Space.
+    private var choices: [(symbol: String, name: String)] {
+        guard let old = space?.symbol, !Self.symbols.contains(where: { $0.symbol == old }) else { return Self.symbols }
+        return Self.symbols + [(old, "The icon it has now")]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(spacing: 16) {
                 ColorTile(symbol: symbol, color: tint.color, size: 48)
-                TextField("Name", text: $name, prompt: Text("Name this Space")).textFieldStyle(.plain).font(Theme.title).onSubmit(save)
-            }
-            HStack(spacing: 16) {
-                ForEach(Space.Tint.allCases, id: \.self) { option in
-                    Button { tint = option } label: {
-                        Circle().fill(option.color).frame(width: 24, height: 24)
-                            .background { Circle().strokeBorder(option.color, lineWidth: 2).padding(-4).opacity(tint == option ? 1 : 0) }
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(option.name).accessibilityAddTraits(tint == option ? .isSelected : [])
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(space == nil ? "New Space" : "Edit Space").font(Theme.title).accessibilityAddTraits(.isHeader)
+                    Text("Keeps its own tabs and pinned pages").foregroundStyle(.secondary)
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 8), count: 8), spacing: 8) {
-                ForEach(Self.symbols, id: \.self) { option in
-                    Button { symbol = option } label: {
-                        Image(systemName: option).font(Theme.symbol).frame(width: 32, height: 32)
-                            .foregroundStyle(symbol == option ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                            .background(symbol == option ? AnyShapeStyle(tint.color) : AnyShapeStyle(.primary.opacity(Theme.rest)), in: .rect(cornerRadius: Theme.controlRadius))
+            part("Name") { TextField("Name", text: $name, prompt: Text("Work, School, Family…")).field().focused($isNaming).onSubmit(save) }
+            part("Color") {
+                HStack(spacing: 16) {
+                    ForEach(Space.Tint.allCases, id: \.self) { option in
+                        Button { tint = option } label: {
+                            Circle().fill(option.color).frame(width: 24, height: 24)
+                                .background { Circle().strokeBorder(option.color, lineWidth: 2).padding(-4).opacity(tint == option ? 1 : 0) }
+                        }
+                        .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name).accessibilityAddTraits(tint == option ? .isSelected : [])
                     }
-                    .buttonStyle(.plain).accessibilityLabel(option)
+                }
+                .padding(.horizontal, 4).padding(.vertical, 4)
+            }
+            part("Icon") {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 8), count: 8), spacing: 8) {
+                    ForEach(choices, id: \.symbol) { option in
+                        Button { symbol = option.symbol } label: {
+                            Image(systemName: option.symbol).font(Theme.symbol).frame(width: 32, height: 32)
+                                .foregroundStyle(symbol == option.symbol ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                                .background(symbol == option.symbol ? AnyShapeStyle(tint.color) : AnyShapeStyle(.primary.opacity(Theme.rest)), in: .rect(cornerRadius: Theme.controlRadius))
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(option.name).accessibilityAddTraits(symbol == option.symbol ? .isSelected : [])
+                    }
                 }
             }
             if space == nil {
@@ -54,8 +73,22 @@ struct SpaceEditor: View {
         }
         .padding(24).frame(width: 360).tint(tint.color)
         .onAppear {
-            guard let space else { return }
+            isNaming = true
+            guard let space else {
+                // Something no other Space has, so that they can be told apart without choosing anything.
+                let used = browser.spaces
+                symbol = Self.symbols.dropFirst().first { option in !used.contains { $0.symbol == option.symbol } }?.symbol ?? symbol
+                tint = Space.Tint.allCases.first { option in !used.contains { $0.tint == option } } ?? tint
+                return
+            }
             (name, symbol, tint) = (space.name, space.symbol, space.tint)
+        }
+    }
+
+    private func part(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Theme.label).foregroundStyle(.secondary)
+            content()
         }
     }
 

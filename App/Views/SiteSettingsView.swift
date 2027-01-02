@@ -224,7 +224,7 @@ private struct SnippetRow: View {
                     Button("Delete", systemImage: "trash") { asks = true }.help("Delete")
                 }
                 .buttonStyle(QuietButtonStyle())
-                Toggle(snippet.title, isOn: isOn).labelsHidden().toggleStyle(.switch)
+                Toggle(snippet.title, isOn: isOn).labelsHidden().toggleStyle(.pontil)
             }
         }
         .confirmationDialog("Delete “\(snippet.title)”?", isPresented: $asks) {

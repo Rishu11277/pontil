@@ -14,6 +14,7 @@ struct TopBar: View {
             }
             AddressField(window: window).frame(minWidth: 150, idealWidth: 240, maxWidth: 240)
             ExtensionBar(window: window, isLine: true)
+            SpaceMenu(window: window)
             ScrollViewReader { scroller in
                 ScrollView(.horizontal) {
                     HStack(spacing: 4) {
@@ -32,7 +33,6 @@ struct TopBar: View {
             }
             .frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: Theme.controlRadius))
             HStack(spacing: 0) {
-                if !window.isPrivate, browser.spaces.count > 1 { SpaceMenu(window: window) }
                 DownloadsButton(window: window)
                 ToolButtons(window: window)
             }
@@ -54,6 +54,7 @@ struct SlimBar: View {
                 Spacer().frame(width: window.isFullScreen ? 0 : 74)
                 Button("Show Sidebar", systemImage: "sidebar.left") { window.toggleSidebar() }.help(Command.toggleSidebar.hint("Show the sidebar"))
                 NavigationButtons(window: window)
+                SpaceMenu(window: window).padding(.leading, Theme.margin)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
@@ -74,20 +75,30 @@ struct SlimBar: View {
     }
 }
 
+/// The Space in front by icon and name, with a menu of all of them. Stands in for the icons at the bottom of the sidebar.
 private struct SpaceMenu: View {
     let window: WindowModel
     @Environment(Browser.self) private var browser
+
     var body: some View {
-        Menu {
-            ForEach(browser.spaces) { space in
-                Button(space.name, systemImage: space.symbol) { withAnimation(Theme.spring) { window.select(space: space.id) } }
+        if !window.isPrivate, browser.spaces.count > 1, let space = window.space {
+            Menu {
+                Picker("Spaces", selection: Binding(get: { window.spaceID }, set: { id in withAnimation(Theme.spring) { window.select(space: id) } })) {
+                    ForEach(browser.spaces) { Label($0.name, systemImage: $0.symbol).tag($0.id) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+                Divider()
+                SpaceItems(window: window, space: space)
+            } label: {
+                HStack(spacing: 8) {
+                    ColorTile(symbol: space.symbol, color: space.tint.color, size: 20)
+                    Text(space.name.count > 20 ? "\(space.name.prefix(19))…" : space.name).fontWeight(.medium).fixedSize()
+                }
+                .padding(.leading, 6).padding(.trailing, Theme.inset).frame(height: Theme.control)
             }
-            Divider()
-            Button("New Space…", systemImage: "plus") { window.editingSpace = .init(space: nil) }
-        } label: {
-            Image(systemName: window.space?.symbol ?? "circle")
+            .menuStyle(.button).buttonStyle(RowButtonStyle()).menuIndicator(.hidden).fixedSize()
+            .help("Change Space").accessibilityLabel("Space").accessibilityValue(space.name)
         }
-        .menuStyle(.button).buttonStyle(QuietButtonStyle(isActive: true)).menuIndicator(.hidden).fixedSize().accessibilityLabel("Spaces")
     }
 }
 
@@ -140,6 +151,8 @@ private struct TopTab: View {
 /// The small buttons at the edge of the chrome. Each can be hidden in Settings.
 struct ToolButtons: View {
     let window: WindowModel
+    /// Whether names appear at once, as they do for the Spaces beside them.
+    var isTagged = false
     @Environment(Browser.self) private var browser
 
     enum Item: String, CaseIterable, Identifiable {
@@ -151,6 +164,15 @@ struct ToolButtons: View {
             case .assistant: "Assistant"
             case .settings: "Settings"
             case .extensions: "Extensions"
+            }
+        }
+        /// Where its button is and what it opens.
+        var summary: String {
+            switch self {
+            case .library: "History, bookmarks, reading list and downloads"
+            case .assistant: "Answers questions and does things in the browser"
+            case .settings: "Everything in this window"
+            case .extensions: "The puzzle piece in the address field"
             }
         }
         var symbol: String {
@@ -171,12 +193,12 @@ struct ToolButtons: View {
         switch item {
         case .library:
             Button(item.name, systemImage: item.symbol) { window.toggleLibrary(.history) }
-                .buttonStyle(QuietButtonStyle(isActive: window.library != nil && window.library != .downloads)).help(Command.showHistory.hint("History and bookmarks"))
+                .buttonStyle(QuietButtonStyle(isActive: window.library != nil && window.library != .downloads)).named(Command.showHistory.hint("History and bookmarks"), isTagged: isTagged)
         case .assistant:
             Button(item.name, systemImage: item.symbol) { window.toggleAssistant() }
-                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).help(Command.assistant.hint("Assistant"))
+                .buttonStyle(QuietButtonStyle(isActive: window.isAssistantVisible)).named(Command.assistant.hint("Assistant"), isTagged: isTagged)
         case .settings:
-            Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).help(Command.settings.hint("Settings"))
+            Button(item.name, systemImage: item.symbol) { SettingsWindow.show() }.buttonStyle(QuietButtonStyle()).named(Command.settings.hint("Settings"), isTagged: isTagged)
         case .extensions:
             // The puzzle piece sits in the address field.
             EmptyView()

@@ -80,9 +80,9 @@ private struct SignIn: View {
                     Segments("Mode", $mode, Mode.allCases) { $0.rawValue }
                 }
                 .padding(.vertical, 6)
-                SettingRow("Username") { TextField("", text: $username).textContentType(.username).accessibilityLabel("Username").field().frame(width: 256) }
+                SettingRow("Username") { TextField("", text: $username, prompt: Text(mode == .create ? "3 to 32 characters" : "")).textContentType(.username).accessibilityLabel("Username").field().frame(width: 256) }
                 if mode == .recover { SettingRow("Recovery key") { TextField("", text: $recoveryKey).accessibilityLabel("Recovery key").field().frame(width: 256) } }
-                SettingRow(mode == .recover ? "New password" : "Password") { SecureField("", text: $password).textContentType(mode == .signIn ? .password : .newPassword).accessibilityLabel("Password").field().frame(width: 256) }
+                SettingRow(mode == .recover ? "New password" : "Password") { SecureField("", text: $password, prompt: Text(mode == .signIn ? "" : "At least 10 characters")).textContentType(mode == .signIn ? .password : .newPassword).accessibilityLabel("Password").field().frame(width: 256) }
                 if mode != .signIn { SettingRow("Repeat password") { SecureField("", text: $repeated).accessibilityLabel("Repeat password").field().frame(width: 256) } }
                 HStack(spacing: Theme.margin) {
                     if let text = problem ?? (username.isEmpty && password.isEmpty ? nil : hint) {
@@ -168,7 +168,7 @@ private struct SignedIn: View {
                 Text(which == .change ? "Change password" : "Delete your account?").font(Theme.title)
                 Text(which == .change ? "Your other Macs are signed out and need the new password. Your recovery key stays the same." : "This erases your data from the server for good. What's on your Macs stays. Enter your password to confirm.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                SecureField(which == .change ? "New password" : "Password", text: $password).field()
+                SecureField(which == .change ? "New password, at least 10 characters" : "Password", text: $password).field()
                 if let problem { Text(problem).font(Theme.small).foregroundStyle(Careful()) }
                 HStack(spacing: Theme.margin) {
                     if isWorking { ProgressView().controlSize(.small) }

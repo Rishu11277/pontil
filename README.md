@@ -21,7 +21,7 @@ A pontil is the rod that holds a piece of glass while it is being shaped.
 **Tabs and Spaces**
 - Tabs in a sidebar or along the top, with pins, drag and drop, and a sleep mode for tabs you aren't using
 - Tab groups with a name and a color, which fold away when you don't need them
-- Spaces with their own color, pins and, if you like, their own logins
+- Spaces with their own icon, color, pins and, if you like, their own logins
 - Up to three pages side by side, and Peek for a quick look at a link (⇧-click)
 - Picture in Picture for any video
 

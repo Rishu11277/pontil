@@ -58,7 +58,10 @@ struct AssistantPanel: View {
                     } else if let approval = assistant.approval {
                         ApprovalCard(approval: approval) { assistant.decide($0) }.id(approval.id)
                     } else if isBusy, assistant.messages.last?.role != .model || assistant.messages.last?.text.isEmpty == true {
-                        ProgressView().controlSize(.small)
+                        HStack(spacing: Theme.inset) {
+                            ProgressView().controlSize(.small).frame(width: Theme.icon)
+                            Text("Thinking…").foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,6 +139,10 @@ private struct Composer: View {
             .padding(4)
         }
         .background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius + 4))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.controlRadius + 4).strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(Theme.pressed)), lineWidth: isFocused ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
         .onDrop(of: [.fileURL], isTargeted: nil) { items in
             for item in items { _ = item.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in assistant.tools().add([url]) } } } }
             return true
@@ -153,7 +160,7 @@ private struct Composer: View {
         HStack(spacing: 4) {
             Image(systemName: "doc").font(Theme.small)
             Text(file.name).font(Theme.small).lineLimit(1).truncationMode(.middle).frame(maxWidth: 140).fixedSize()
-            Button("Remove", systemImage: "xmark") { window.assistant.removeFile(file.url) }.buttonStyle(QuietButtonStyle(size: 18))
+            Button("Remove", systemImage: "xmark") { window.assistant.removeFile(file.url) }.buttonStyle(QuietButtonStyle(size: 18)).help("Remove")
         }
         .padding(.leading, 8).padding(.trailing, 2).frame(height: 24).background(.primary.opacity(Theme.hover), in: .rect(cornerRadius: Theme.tileRadius))
     }

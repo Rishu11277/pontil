@@ -333,26 +333,31 @@ private struct AppearanceSettings: View {
                     LayoutChoice(title: "Tabs on top", isChosen: browser.settings.layout == .top, isTop: true) { withAnimation(Theme.spring) { browser.settings.layout = .top } }
                 }
                 .padding(.vertical, 6)
-                SettingRow("Pages") { Segments("Pages", $browser.settings.pageFrame.animation(Theme.spring), [.floating: "On a card", .edgeToEdge: "Fill the window"]) }
-                SettingRow("Spacing") { Segments("Spacing", $browser.settings.density, [.compact: "Compact", .regular: "Regular", .roomy: "Roomy"]) }
+                SettingRow("Space around pages") { Segments("Space around pages", $browser.settings.pageFrame.animation(Theme.spring), [.floating: "A little", .edgeToEdge: "None"]) }
+                SettingRow("Height of tabs and lists") { Segments("Height of tabs and lists", $browser.settings.density, [.compact: "Compact", .regular: "Regular", .roomy: "Roomy"]) }
             }
             Section("Color and shape") {
                 SettingRow("Theme") { Segments("Appearance", $browser.settings.theme, [.system: "Match macOS", .light: "Light", .dark: "Dark"]) }
-                SettingRow("Background", "How much of your desktop shows through") { Segments("Background", $browser.settings.glass, [.frosted: "Calm", .clear: "Clear"]) }
-                SliderRow(title: "Space color", detail: "Washes the window in the Space's color", value: $browser.settings.tintStrength, low: "None", high: "Strong")
+                SettingRow("Background", "How much of your desktop shows through") { Segments("Background", $browser.settings.glass, [.frosted: "A little", .clear: "A lot"]) }
+                SliderRow(title: "Space color", detail: "How much of a Space's color the window takes on", value: $browser.settings.tintStrength, low: "None", high: "Strong")
                 SliderRow(title: "Corners", value: $browser.settings.roundness, low: "Square", high: "Round")
             }
-            Section("Details") {
-                SwitchRow("Full address", "Shows the whole address instead of the site's name", isOn: $browser.settings.showsFullAddress)
-                SwitchRow("Where links lead", "Shows a link's address while you point at it", isOn: $browser.settings.showsLinkAddresses)
+            Section("Addresses") {
+                SwitchRow("Show full addresses", "The whole address instead of just the site's name", isOn: $browser.settings.showsFullAddress)
+                SwitchRow("Show where links lead", "In the corner, while you point at a link", isOn: $browser.settings.showsLinkAddresses)
+            }
+            Section("Buttons in the window") {
                 ForEach(ToolButtons.Item.allCases) { item in
-                    SwitchRow("\(item.name) button", isOn: Binding(
-                        get: { !browser.settings.hiddenButtons.contains(item.rawValue) },
-                        set: { if $0 { browser.settings.hiddenButtons.remove(item.rawValue) } else { browser.settings.hiddenButtons.insert(item.rawValue) } }))
+                    HStack(spacing: Theme.inset) {
+                        Image(systemName: item.symbol).font(Theme.symbol).foregroundStyle(.secondary).frame(width: 20)
+                        SwitchRow(item.name, item.summary, isOn: Binding(
+                            get: { !browser.settings.hiddenButtons.contains(item.rawValue) },
+                            set: { if $0 { browser.settings.hiddenButtons.remove(item.rawValue) } else { browser.settings.hiddenButtons.insert(item.rawValue) } }))
+                    }
                 }
             }
-            Section("Start page") {
-                SwitchRow("Pontil's mark", isOn: $browser.settings.startShowsOrb)
+            Section("New tab page") {
+                SwitchRow("Pontil's logo", isOn: $browser.settings.startShowsOrb)
                 SwitchRow("Pinned pages", isOn: $browser.settings.startShowsPins)
                 SwitchRow("Tabs from other Macs", isOn: $browser.settings.startShowsOtherMacs)
             }
@@ -449,8 +454,8 @@ private struct PageSettings: View {
                 } more: {
                     browser.settings.readerSize = min(32, browser.settings.readerSize + 1)
                 }
-                SettingRow("Page") { Choice("Page", $browser.settings.readerPaper, SharedSettings.ReaderPaper.allCases) { $0.name } }
-                SettingRow("Width") { Segments("Width", $browser.settings.readerWidth, SharedSettings.ReaderWidth.allCases) { $0.name } }
+                SettingRow("Background") { Choice("Background", $browser.settings.readerPaper, SharedSettings.ReaderPaper.allCases) { $0.name } }
+                SettingRow("Text width") { Segments("Text width", $browser.settings.readerWidth, SharedSettings.ReaderWidth.allCases) { $0.name } }
             }
             TranslationSettings()
             Section {
@@ -643,7 +648,7 @@ private struct ShortcutSettings: View {
                 SwitchRow("Change Space", "Swipe with two fingers over the sidebar", isOn: $browser.settings.swipeSwitchesSpaces)
                 SwitchRow("Zoom pages", "Pinch with two fingers", isOn: $browser.settings.pinchZooms)
             }
-            Section("Keys") {
+            Section("Keyboard") {
                 SettingRow("Change a shortcut", problem ?? "Click it and press the new keys. ⌫ removes it and ⎋ cancels.") {
                     Button("Restore All") { browser.settings.shortcuts = [:] }.buttonStyle(.standard).disabled(browser.settings.shortcuts.isEmpty)
                 }
@@ -769,7 +774,7 @@ private struct ExtensionSettings: View {
                         }
                         if item.isEnabled, item.context.optionsPageURL != nil { Button("Options") { manager.openOptions(for: item) }.buttonStyle(.standard) }
                         Button("Remove", systemImage: "trash") { manager.remove(item) }.buttonStyle(QuietButtonStyle()).help("Remove")
-                        Toggle(item.name, isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.switch)
+                        Toggle(item.name, isOn: Binding(get: { item.isEnabled }, set: { manager.setEnabled($0, for: item) })).labelsHidden().toggleStyle(.pontil)
                     }
                 }
             }

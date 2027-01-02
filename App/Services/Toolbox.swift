@@ -791,7 +791,7 @@ final class Toolbox {
             guard let space = members.first?.spaceID else { throw Trouble(text: "Pinned tabs can't be in a group.") }
             let here = members.filter { $0.spaceID == space }, title = label("name") ?? ""
             let known = window.groups.first { $0.spaceID == space && !title.isEmpty && $0.name.localizedCaseInsensitiveCompare(title) == .orderedSame }
-            rearranged("rectangle.stack", "Put \(count(here.count, "tab")) into \(title.isEmpty ? "a group" : "“\(title)”")") {
+            rearranged("rectangle.stack", "Put \(here.count == 1 ? "“\(here[0].displayTitle.prefix(40))”" : count(here.count, "tab")) into \(title.isEmpty ? "a group" : "“\(title)”")") {
                 if var known {
                     if let tint = tint() { known.tint = tint; window.update(known) }
                     window.add(here, to: known)
@@ -821,7 +821,7 @@ final class Toolbox {
             guard !window.isPrivate else { throw Trouble(text: "Private windows have no Spaces.") }
             let title = label("name") ?? "New Space"
             guard !browser.spaces.contains(where: { $0.name.localizedCaseInsensitiveCompare(title) == .orderedSame }) else { throw Trouble(text: "There already is a Space “\(title)”.") }
-            let new = browser.addSpace(name: title, symbol: symbol() ?? "circle.hexagongrid", tint: tint() ?? .lagoon, isIsolated: input["separate"]?.flag ?? false)
+            let new = browser.addSpace(name: title, symbol: symbol() ?? "star", tint: tint() ?? .lagoon, isIsolated: input["separate"]?.flag ?? false)
             did("square.on.square", "Made the Space “\(title)”") {
                 // Only while it is empty. Whatever the person put there since then stays.
                 guard let space = browser.space(new.id), browser.pins(in: new.id).isEmpty, !browser.windows.contains(where: { $0.tabs.contains { $0.spaceID == new.id } }) else { return }

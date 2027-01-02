@@ -52,7 +52,7 @@ private struct LinkRuleRow: View {
             HStack(spacing: Theme.margin) {
                 TextField("github.com", text: $pattern).field().autocorrectionDisabled().focused(editing, equals: rule.id).onSubmit(tidy).accessibilityLabel("Site or address")
                 spaces
-                Toggle("Use this rule", isOn: Binding(get: { rule.isOn }, set: { isOn in change { $0.isOn = isOn } })).labelsHidden().toggleStyle(.switch)
+                Toggle("Use this rule", isOn: Binding(get: { rule.isOn }, set: { isOn in change { $0.isOn = isOn } })).labelsHidden().toggleStyle(.pontil)
                 buttons
             }
             if isUnclear { Text("Type a site, such as github.com").font(Theme.small).foregroundStyle(Careful()) }

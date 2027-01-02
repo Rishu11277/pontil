@@ -218,6 +218,95 @@ struct Segments<Value: Hashable>: View {
     }
 }
 
+/// A switch that keeps its color while another window is in front. macOS turns its own gray there, on or off.
+struct PontilSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let isOn = configuration.isOn
+            Button { withAnimation(Theme.quick) { configuration.isOn.toggle() } } label: {
+                Capsule().fill(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.2))).frame(width: 38, height: 22)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 18, height: 18).padding(2)
+                    }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain).opacity(isEnabled ? 1 : 0.4)
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
+        }
+    }
+}
+
+extension ToggleStyle where Self == PontilSwitchStyle {
+    static var pontil: PontilSwitchStyle { .init() }
+}
+
+// MARK: Naming
+
+/// Where the pointer rests, and what is there.
+private struct Pointed: PreferenceKey {
+    struct Place {
+        let name: String
+        let bounds: Anchor<CGRect>
+    }
+    static var defaultValue: Place? { nil }
+    static func reduce(value: inout Place?, nextValue: () -> Place?) { value = value ?? nextValue() }
+}
+
+private struct NameTag: ViewModifier {
+    let name: String
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content.onHover { isHovered = $0 }.anchorPreference(key: Pointed.self, value: .bounds) { isHovered ? .init(name: name, bounds: $0) : nil }
+    }
+}
+
+/// Puts a name right above what it belongs to, and keeps it from sticking out at the sides.
+nonisolated private struct Above: Layout {
+    let target: CGRect
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let x = max(0, min(target.midX - size.width / 2, bounds.width - size.width))
+            view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + target.minY - size.height - 4), proposal: ProposedViewSize(size))
+        }
+    }
+}
+
+extension View {
+    /// Says what an icon is the moment the pointer is on it. macOS's own help tags wait for more than a second.
+    func nameTag(_ name: String) -> some View { modifier(NameTag(name: name)) }
+
+    /// Where the name tags of everything inside appear.
+    func showsNameTags() -> some View {
+        overlayPreferenceValue(Pointed.self) { place in
+            GeometryReader { proxy in
+                if let place {
+                    Above(target: proxy[place.bounds]) {
+                        Text(place.name).font(Theme.label).lineLimit(1).padding(.horizontal, 8).frame(height: 24)
+                            .background(Raised(), in: .rect(cornerRadius: Theme.tileRadius)).hairline(Theme.tileRadius)
+                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    }
+                }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
+    /// A name tag where there is room for one, and macOS's help tag everywhere else.
+    @ViewBuilder func named(_ name: String, isTagged: Bool) -> some View {
+        if isTagged { nameTag(name) } else { help(name) }
+    }
+}
+
 // MARK: Typing
 
 extension View {
@@ -237,7 +326,7 @@ struct SearchField: View {
         HStack(spacing: Theme.inset) {
             Image(systemName: "magnifyingglass").font(Theme.symbol).foregroundStyle(.secondary).frame(width: Theme.icon)
             TextField(prompt, text: $text).textFieldStyle(.plain)
-            if !text.isEmpty { Button("Clear", systemImage: "xmark") { text = "" }.buttonStyle(QuietButtonStyle(size: 24)).padding(.trailing, -4) }
+            if !text.isEmpty { Button("Clear", systemImage: "xmark") { text = "" }.buttonStyle(QuietButtonStyle(size: 24)).help("Clear").padding(.trailing, -4) }
         }
         .padding(.horizontal, Theme.inset).frame(height: Theme.control).rowBackground(isChosen: true)
     }
@@ -320,7 +409,7 @@ struct SwitchRow: View {
     }
 
     var body: some View {
-        SettingRow(title, detail) { Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch) }
+        SettingRow(title, detail) { Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.pontil) }
     }
 }
 
@@ -353,9 +442,9 @@ struct AmountRow: View {
     var body: some View {
         SettingRow(title) {
             HStack(spacing: 2) {
-                Button("Less", systemImage: "minus", action: less)
+                Button("Less", systemImage: "minus", action: less).help("Less")
                 Text(amount).fontWeight(.medium).monospacedDigit().frame(minWidth: 44)
-                Button("More", systemImage: "plus", action: more)
+                Button("More", systemImage: "plus", action: more).help("More")
             }
             .buttonStyle(QuietButtonStyle()).padding(2).background(.primary.opacity(Theme.rest), in: .rect(cornerRadius: Theme.controlRadius))
         }

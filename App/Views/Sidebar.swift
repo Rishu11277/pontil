@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct Sidebar: View {
     @Bindable var window: WindowModel
-    @State private var isHovered = false
 
     var body: some View {
         VStack(spacing: Theme.margin) {
@@ -22,7 +21,7 @@ struct Sidebar: View {
             ExtensionBar(window: window)
             if !window.isPrivate { PinGrid(window: window) }
             VStack(spacing: 4) {
-                SpaceTitle(window: window, isHovered: isHovered)
+                SpaceTitle(window: window)
                 TabList(window: window)
             }
             if let offer = Updater.shared.offer, !window.isPrivate {
@@ -32,7 +31,6 @@ struct Sidebar: View {
         }
         .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents() }
         .overlay(alignment: .trailing) { ResizeHandle(width: $window.sidebarWidth) }
-        .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Sidebar")
     }
 }
@@ -116,9 +114,11 @@ struct AddressField: View {
         Button { window.showCommandBar(.edit) } label: {
             HStack(spacing: Theme.inset) {
                 if let tab, tab.url != nil {
-                    Image(systemName: symbol(for: tab)).font(Theme.symbol).frame(width: Theme.icon)
-                        .foregroundStyle(tab.isExposed ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(.secondary))
-                        .help(tab.failure != nil ? "This page didn't load" : tab.isExposed ? "Not encrypted" : tab.isLocal ? "On this Mac or your network" : "Encrypted connection")
+                    // Almost every page is encrypted. Only what is different gets an icon, and the address gets the room.
+                    if let sign = sign(for: tab) {
+                        Image(systemName: sign.symbol).font(Theme.symbol).frame(width: Theme.icon)
+                            .foregroundStyle(tab.isExposed ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(.secondary)).help(sign.meaning)
+                    }
                     Text(Browser.shared.settings.showsFullAddress ? tab.url?.absoluteString ?? "" : tab.host).lineLimit(1)
                         .truncationMode(Browser.shared.settings.showsFullAddress ? .tail : .head)
                 } else {
@@ -129,18 +129,18 @@ struct AddressField: View {
             }
             .padding(.leading, Theme.inset).frame(maxHeight: .infinity).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).help(tab?.url?.absoluteString ?? Command.openAddress.hint("Search or enter an address"))
         .accessibilityLabel(tab?.url == nil ? "Search or enter an address" : "Address: \(tab?.host ?? "")")
     }
 
     private func controls(_ tab: Tab) -> some View {
         HStack(spacing: 0) {
-            // This one waits for the pointer. It is also in the panel next to it.
-            if isHovered, tab.isReadable, tab.reader == nil {
+            // This one waits for the pointer, and for room. It is also in the panel next to it.
+            if isHovered, tab.isReadable, tab.reader == nil, !window.isSidebarShown || window.sidebarWidth >= 260 {
                 Button("Reader", systemImage: "text.page") { tab.toggleReader() }.help(Command.reader.hint("Show in Reader"))
             }
             Button("Page Settings", systemImage: "slider.horizontal.3") { window.openPanel = .controls }
-                .help("Zoom, sharing and more")
+                .help("This page: zoom, sharing and more")
                 .popover(isPresented: shows(.controls), arrowEdge: .bottom) { PageControls(window: window, tab: tab).popoverBody() }
             if tab.url?.isWeb == true {
                 let isBlocking = tab.isBlocking(on: tab.url)
@@ -155,12 +155,13 @@ struct AddressField: View {
         Binding(get: { window.openPanel == panel }, set: { if !$0, window.openPanel == panel { window.openPanel = nil } })
     }
 
-    private func symbol(for tab: Tab) -> String {
-        guard let url = tab.url else { return "globe" }
-        if url.isFileURL { return "doc" }
-        if !url.isWeb { return "puzzlepiece.extension" }
-        if tab.failure != nil { return "exclamationmark.circle" }
-        return tab.isExposed ? "lock.open" : tab.isLocal ? "desktopcomputer" : "lock"
+    private func sign(for tab: Tab) -> (symbol: String, meaning: String)? {
+        guard let url = tab.url else { return nil }
+        if url.isFileURL { return ("doc", "A file on this Mac") }
+        if !url.isWeb { return ("puzzlepiece.extension", "A page of an extension") }
+        if tab.failure != nil { return ("exclamationmark.circle", "This page didn't load") }
+        if tab.isExposed { return ("lock.open", "Not encrypted. Don't enter passwords here.") }
+        return tab.isLocal ? ("desktopcomputer", "On this Mac or your network") : nil
     }
 }
 
@@ -259,42 +260,22 @@ private struct PinTile: View {
     }
 }
 
+/// Says which Space the tabs below belong to.
 private struct SpaceTitle: View {
     let window: WindowModel
-    let isHovered: Bool
-    @Environment(Browser.self) private var browser
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Theme.inset) {
+            Image(systemName: window.isPrivate ? "eyeglasses" : window.space?.symbol ?? "house").font(Theme.symbol).foregroundStyle(.tint).frame(width: Theme.icon)
             Text(window.isPrivate ? "Private" : window.space?.name ?? "").font(Theme.label).foregroundStyle(.secondary).lineLimit(1)
-            Spacer()
+            Spacer(minLength: 0)
             if !window.isPrivate, let space = window.space {
-                Menu {
-                    Button("Edit Space…", systemImage: "pencil") { window.editingSpace = .init(space: space) }
-                    Button("New Space…", systemImage: "plus") { window.editingSpace = .init(space: nil) }
-                    if browser.spaces.count > 1 {
-                        Divider()
-                        Button("Delete Space…", systemImage: "trash", role: .destructive) { confirmDelete(space) }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .menuStyle(.button).buttonStyle(QuietButtonStyle(size: 24)).menuIndicator(.hidden).fixedSize()
-                .opacity(isHovered ? 1 : 0).animation(Theme.quick, value: isHovered)
-                .accessibilityLabel("Space options")
+                Menu { SpaceItems(window: window, space: space) } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).buttonStyle(QuietButtonStyle(size: 24)).menuIndicator(.hidden).fixedSize()
+                    .help("Edit, add or delete a Space").accessibilityLabel("Space options")
             }
         }
         .padding(.leading, Theme.inset).padding(.trailing, 6).frame(height: 24)
-    }
-
-    private func confirmDelete(_ space: Space) {
-        let alert = NSAlert()
-        alert.messageText = "Delete “\(space.name)”?"
-        alert.informativeText = "Its pins and open tabs go with it\(space.isIsolated ? ", and so do its logins" : ""). This can't be undone."
-        alert.addButton(withTitle: "Delete Space").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        guard let host = window.controller?.window else { return }
-        alert.beginSheetModal(for: host) { if $0 == .alertFirstButtonReturn { withAnimation(Theme.spring) { browser.remove(space) } } }
     }
 }
 
@@ -447,13 +428,13 @@ struct TabMenu: View {
         }
         TabGroupItems(window: window, tab: tab)
         if let current = window.currentTab, current !== tab, window.visibleTabs.count < 3 {
-            Button("Show Beside Current Tab", systemImage: "rectangle.split.2x1") {
+            Button("Open Beside Current Tab", systemImage: "rectangle.split.2x1") {
                 withAnimation(Theme.spring) { window.join(tab, with: current) }
                 tab.activate()
             }
         }
         if window.visibleTabs.contains(where: { $0 === tab }), window.visibleTabs.count > 1 {
-            Button("Separate Split", systemImage: "rectangle") { window.separateSplit() }
+            Button("End Split View", systemImage: "rectangle") { window.separateSplit() }
         }
         Button(tab.isMuted ? "Unmute" : "Mute", systemImage: tab.isMuted ? "speaker.wave.2" : "speaker.slash") { tab.isMuted.toggle() }
         if !window.isPrivate, browser.spaces.count > 1 {
@@ -506,60 +487,89 @@ private struct TabDrop: DropDelegate {
     }
 }
 
+/// The row at the bottom: the library and downloads, a button for every Space, the assistant and the settings.
 private struct SidebarFooter: View {
     let window: WindowModel
     @Environment(Browser.self) private var browser
 
     var body: some View {
+        Group {
+            if window.isPrivate {
+                tools { Color.clear.frame(width: 0) }
+            } else {
+                // Every Space stays in view. Those that don't fit between the other buttons get rows of their own.
+                ViewThatFits(in: .horizontal) {
+                    tools { HStack(spacing: 0) { SpaceButtons(window: window) }.fixedSize() }
+                    VStack(spacing: 4) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 0)], alignment: .leading, spacing: 0) { SpaceButtons(window: window) }
+                        tools { Color.clear.frame(width: 0) }
+                    }
+                }
+            }
+        }
+        .showsNameTags().padding(.horizontal, 4)
+    }
+
+    private func tools(@ViewBuilder between middle: () -> some View) -> some View {
         HStack(spacing: 0) {
-            let hidden = browser.settings.hiddenButtons
+            let hidden = browser.settings.hiddenButtons, buttons = ToolButtons(window: window, isTagged: true)
             HStack(spacing: 0) {
-                if !hidden.contains(ToolButtons.Item.library.rawValue) { ToolButtons(window: window).button(.library) }
-                DownloadsButton(window: window)
+                if !hidden.contains(ToolButtons.Item.library.rawValue) { buttons.button(.library) }
+                DownloadsButton(window: window, isTagged: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !window.isPrivate { SpaceDots(window: window) }
+            middle()
             HStack(spacing: 0) {
-                if !hidden.contains(ToolButtons.Item.assistant.rawValue) { ToolButtons(window: window).button(.assistant) }
-                if !hidden.contains(ToolButtons.Item.settings.rawValue) { ToolButtons(window: window).button(.settings) }
+                if !hidden.contains(ToolButtons.Item.assistant.rawValue) { buttons.button(.assistant) }
+                if !hidden.contains(ToolButtons.Item.settings.rawValue) { buttons.button(.settings) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 4).frame(height: Theme.control)
+        .frame(height: Theme.control)
     }
 }
 
-struct SpaceDots: View {
+/// The icon of every Space. The one in front sits on a tile in its color.
+private struct SpaceButtons: View {
     let window: WindowModel
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        // Many Spaces scroll instead of squeezing the buttons beside them.
-        if browser.spaces.count > 5 {
-            ScrollViewReader { scroller in
-                ScrollView(.horizontal) { row }.scrollIndicators(.never).frame(maxWidth: 120).frame(height: 24)
-                    .onChange(of: window.spaceID, initial: true) { _, id in withAnimation(Theme.quick) { scroller.scrollTo(id) } }
+        ForEach(browser.spaces) { space in
+            let isCurrent = space.id == window.spaceID
+            Button { withAnimation(Theme.spring) { window.select(space: space.id) } } label: {
+                if isCurrent { ColorTile(symbol: space.symbol, color: space.tint.color) } else { Image(systemName: space.symbol) }
             }
-        } else {
-            row
+            .buttonStyle(QuietButtonStyle()).nameTag(space.name)
+            .accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .contextMenu { SpaceItems(window: window, space: space) }
+        }
+        Button("New Space", systemImage: "plus") { window.editingSpace = .init(space: nil) }.buttonStyle(QuietButtonStyle()).nameTag("New Space")
+    }
+}
+
+/// What can be done with a Space, the same in every menu.
+struct SpaceItems: View {
+    let window: WindowModel
+    let space: Space
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Button("Edit “\(space.name)”…", systemImage: "pencil") { window.editingSpace = .init(space: space) }
+        Button("New Space…", systemImage: "plus") { window.editingSpace = .init(space: nil) }
+        if browser.spaces.count > 1 {
+            Divider()
+            Button("Delete “\(space.name)”…", systemImage: "trash", role: .destructive, action: confirmDelete)
         }
     }
 
-    private var row: some View {
-        HStack(spacing: 0) {
-            ForEach(browser.spaces) { space in
-                let isCurrent = space.id == window.spaceID
-                Button { withAnimation(Theme.spring) { window.select(space: space.id) } } label: {
-                    Circle().fill(isCurrent ? AnyShapeStyle(space.tint.color) : AnyShapeStyle(.primary.opacity(0.2))).frame(width: 8, height: 8)
-                        .background { Circle().fill(space.tint.color.opacity(isCurrent ? 0.2 : 0)).padding(-3) }
-                }
-                .buttonStyle(QuietButtonStyle(size: 24)).help(space.name).accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
-                .contextMenu { Button("Edit Space…", systemImage: "pencil") { window.editingSpace = .init(space: space) } }
-            }
-            if browser.spaces.count == 1 {
-                Button("New Space", systemImage: "plus") { window.editingSpace = .init(space: nil) }.buttonStyle(QuietButtonStyle(size: 24)).help("New Space")
-            }
-        }
-        .lineLimit(1)
+    private func confirmDelete() {
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(space.name)”?"
+        alert.informativeText = "Its pins and open tabs go with it\(space.isIsolated ? ", and so do its logins" : ""). This can't be undone."
+        alert.addButton(withTitle: "Delete Space").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard let host = window.controller?.window else { return }
+        alert.beginSheetModal(for: host) { if $0 == .alertFirstButtonReturn { withAnimation(Theme.spring) { browser.remove(space) } } }
     }
 }

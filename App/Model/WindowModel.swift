@@ -72,6 +72,15 @@ final class WindowModel: NSObject, Identifiable {
     struct FindState: Equatable {
         var text = ""
         var found = true
+        /// Which match is selected, and how many there are. Zero where Pontil can't tell.
+        var place = 0
+        var total = 0
+
+        var result: String? {
+            if text.isEmpty { return nil }
+            if !found { return "No matches" }
+            return total == 0 ? nil : place == 0 ? (total == 1 ? "1 match" : "\(total) matches") : "\(place) of \(total)"
+        }
     }
     /// The panel that hangs from the address field.
     enum Panel { case controls, shield, extensions }
@@ -137,6 +146,11 @@ final class WindowModel: NSObject, Identifiable {
         guard let current = currentTab else { return [] }
         guard let group = splits.first(where: { $0.contains(current.id) }) else { return [current] }
         return group.compactMap(tab)
+    }
+    /// What macOS calls this window in the Window menu, the Dock and Mission Control.
+    var title: String {
+        let page = library?.title ?? currentTab?.displayTitle ?? "New Tab"
+        return isPrivate ? "\(page) (Private)" : page
     }
     var isSidebarShown: Bool { Browser.shared.settings.layout == .sidebar && (isSidebarVisible || isSidebarPeeking) }
     var tint: Color { isPrivate ? Palette.indigo : (space?.tint.color ?? Palette.blue) }
@@ -725,12 +739,13 @@ final class WindowModel: NSObject, Identifiable {
     func findNext(backwards: Bool = false) {
         guard let text = find?.text, let tab = currentTab else { return }
         guard !text.isEmpty else {
-            find?.found = true
+            find = FindState()
             return
         }
         Task {
-            let found = await tab.find(text, backwards: backwards)
-            if find?.text == text { find?.found = found }
+            let found = await tab.find(text, backwards: backwards), count = await tab.countMatches(text)
+            guard find?.text == text else { return }
+            find = FindState(text: text, found: found, place: count.0, total: count.1)
         }
     }
 

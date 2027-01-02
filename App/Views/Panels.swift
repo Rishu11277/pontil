@@ -14,10 +14,10 @@ struct FindBar: View {
                 .textFieldStyle(.plain).focused($isFocused).frame(width: 190)
                 .onSubmit { window.findNext(backwards: NSEvent.modifierFlags.contains(.shift)); isFocused = true }
                 .onExitCommand { window.hideFind() }
-            if !state.text.isEmpty, !state.found { Text("Not found").foregroundStyle(.secondary).padding(.trailing, 8) }
-            Button("Previous", systemImage: "chevron.up") { window.findNext(backwards: true) }.disabled(state.text.isEmpty)
-            Button("Next", systemImage: "chevron.down") { window.findNext() }.disabled(state.text.isEmpty)
-            Button("Done", systemImage: "xmark") { window.hideFind() }
+            if let result = state.result { Text(result).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize().padding(.horizontal, 8) }
+            Button("Previous", systemImage: "chevron.up") { window.findNext(backwards: true) }.disabled(state.text.isEmpty).help(Command.findPrevious.hint("Previous match"))
+            Button("Next", systemImage: "chevron.down") { window.findNext() }.disabled(state.text.isEmpty).help(Command.findNext.hint("Next match"))
+            Button("Close", systemImage: "xmark") { window.hideFind() }.help("Close (⎋)")
         }
         .buttonStyle(QuietButtonStyle())
         .padding(.leading, 16).padding(.trailing, Theme.inset).frame(height: 48)
@@ -45,19 +45,19 @@ struct PageControls: View {
             AmountRow(title: "Zoom", amount: Double(tab.zoom).formatted(.percent.precision(.fractionLength(0)))) { tab.zoomOut() } more: { tab.zoomIn() }
             if !tab.isPrivate, tab.url?.isWeb == true { SiteControls(tab: tab) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.margin), count: 4), spacing: Theme.margin) {
-                action(tab.isBookmarked ? "Saved" : "Bookmark", tab.isBookmarked ? "bookmark.fill" : "bookmark") { window.toggleBookmark() }
-                let isSaved = browser.savedPage(tab.url) != nil
-                action(isSaved ? "In List" : "Later", isSaved ? "book.fill" : "book") { tab.toggleSaved() }
-                action("Copy Link", "link") { window.copyLink() }
-                action("Share", "square.and.arrow.up") { window.share() }
-                action("Reader", "text.page") { tab.toggleReader() }
-                action(tab.translation?.isOn == true ? "Original" : "Translate", "character.bubble") { tab.translate() }
-                action("Pop Out", "pip.enter") { tab.togglePictureInPicture() }
-                action("Ask", "sparkles") { if !window.isAssistantVisible { window.toggleAssistant() } }
-                action("Capture", "camera.viewfinder") { tab.startCapturing() }
-                action("PDF", "arrow.down.doc") { tab.exportPDF() }
-                action("Print", "printer") { tab.printPage() }
-                action("Find", "magnifyingglass") { window.showFind() }
+                let isMarked = tab.isBookmarked, isSaved = browser.savedPage(tab.url) != nil, isTranslated = tab.translation?.isOn == true
+                action("Bookmark", isMarked ? "bookmark.fill" : "bookmark", isOn: isMarked, Command.bookmark.hint(isMarked ? "Remove this bookmark" : "Bookmark this page")) { window.toggleBookmark() }
+                action("Read Later", isSaved ? "book.fill" : "book", isOn: isSaved, Command.saveForLater.hint(isSaved ? "Remove from the reading list" : "Keep this page on the reading list, even offline")) { tab.toggleSaved() }
+                action("Copy Link", "link", Command.copyLink.hint("Copy this page's address")) { window.copyLink() }
+                action("Share", "square.and.arrow.up", "Send this page to someone or to another app") { window.share() }
+                action("Reader", "text.page", isOn: tab.reader != nil, Command.reader.hint(tab.reader == nil ? "Show just the article" : "Go back to the page")) { tab.toggleReader() }
+                action("Translate", "character.bubble", isOn: isTranslated, Command.translate.hint(isTranslated ? "Show the original" : "Translate this page")) { tab.translate() }
+                action("Float Video", "pip.enter", Command.pictureInPicture.hint("Watch this page's video in a small window above everything")) { tab.togglePictureInPicture() }
+                action("Assistant", "sparkles", isOn: window.isAssistantVisible, Command.assistant.hint("Ask about this page")) { if !window.isAssistantVisible { window.toggleAssistant() } }
+                action("Screenshot", "camera.viewfinder", Command.screenshot.hint("Take a picture of a part or all of this page")) { tab.startCapturing() }
+                action("Save PDF", "arrow.down.doc", Command.savePDF.hint("Save this page as a PDF file")) { tab.exportPDF() }
+                action("Print", "printer", Command.print.hint("Print this page")) { tab.printPage() }
+                action("Find", "magnifyingglass", Command.find.hint("Find words on this page")) { window.showFind() }
             }
         }
         .padding(16).frame(width: 320).tint(window.tint)
@@ -70,7 +70,8 @@ struct PageControls: View {
         return tab.isExposed ? "Not encrypted. Don't enter passwords here." : "Encrypted connection"
     }
 
-    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
+    /// What is on, such as a saved bookmark, shows in color.
+    private func action(_ title: String, _ symbol: String, isOn: Bool = false, _ meaning: String, _ run: @escaping () -> Void) -> some View {
         Button {
             dismiss()
             // Let the popover close first, so sheets and the share menu have a window to attach to.
@@ -78,11 +79,12 @@ struct PageControls: View {
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(Theme.symbol).frame(height: Theme.icon)
-                Text(title).font(Theme.small).lineLimit(1)
+                Text(title).font(Theme.small).lineLimit(1).minimumScaleFactor(0.8)
             }
+            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)).padding(.horizontal, 2)
             .frame(maxWidth: .infinity).frame(height: 56)
         }
-        .buttonStyle(RowButtonStyle(rest: Theme.rest))
+        .buttonStyle(RowButtonStyle(rest: Theme.rest)).help(meaning).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -251,7 +253,7 @@ struct ShieldPanel: View {
                 }
                 Spacer(minLength: 8)
                 Toggle("Block ads and trackers on \(tab.host)", isOn: Binding(get: { isOn }, set: { _ in tab.toggleBlockingForSite() }))
-                    .labelsHidden().toggleStyle(.switch).disabled(!browser.settings.blocksAds)
+                    .labelsHidden().toggleStyle(.pontil).disabled(!browser.settings.blocksAds)
             }
             if isOn, count > 0 {
                 ScrollView {
@@ -337,7 +339,6 @@ struct PickerBar: View {
     }
 }
 
-/// Offers to fill, create or save a password. Nothing happens without a click.
 /// Shown on a page of an extension store when its own button can't be used.
 struct StoreOffer: View {
     let window: WindowModel
@@ -374,15 +375,15 @@ struct ReaderView: View {
         ReaderHost(html: html, article: article, insets: insets) { [weak tab] url in tab?.load(url) }
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: 0) {
-                    Button("Smaller Text", systemImage: "textformat.size.smaller") { browser.settings.readerSize = max(14, browser.settings.readerSize - 1) }
-                    Button("Larger Text", systemImage: "textformat.size.larger") { browser.settings.readerSize = min(32, browser.settings.readerSize + 1) }
+                    Button("Smaller Text", systemImage: "textformat.size.smaller") { browser.settings.readerSize = max(14, browser.settings.readerSize - 1) }.help("Smaller text")
+                    Button("Larger Text", systemImage: "textformat.size.larger") { browser.settings.readerSize = min(32, browser.settings.readerSize + 1) }.help("Larger text")
                     Menu {
                         Picker("Font", selection: Bindable(browser).settings.readerFont) { ForEach(SharedSettings.ReaderFont.allCases, id: \.self) { Text($0.name).tag($0) } }
-                        Picker("Page", selection: Bindable(browser).settings.readerPaper) { ForEach(SharedSettings.ReaderPaper.allCases, id: \.self) { Text($0.name).tag($0) } }
+                        Picker("Background", selection: Bindable(browser).settings.readerPaper) { ForEach(SharedSettings.ReaderPaper.allCases, id: \.self) { Text($0.name).tag($0) } }
                         Picker("Width", selection: Bindable(browser).settings.readerWidth) { ForEach(SharedSettings.ReaderWidth.allCases, id: \.self) { Text($0.name).tag($0) } }
                     } label: { Image(systemName: "textformat") }
-                    .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize().accessibilityLabel("Reader style")
-                    Button("Close Reader", systemImage: "xmark") { tab.toggleReader() }
+                    .menuStyle(.button).buttonStyle(QuietButtonStyle()).menuIndicator(.hidden).fixedSize().help("Font, background and width").accessibilityLabel("Reader style")
+                    Button("Close Reader", systemImage: "xmark") { tab.toggleReader() }.help(Command.reader.hint("Back to the page"))
                 }
                 .buttonStyle(QuietButtonStyle()).padding(.horizontal, Theme.inset).frame(height: 48).floating()
                 .padding(16).padding(insets)
@@ -481,5 +482,5 @@ extension SharedSettings.ReaderFont {
         }
     }
 }
-extension SharedSettings.ReaderPaper { var name: String { self == .automatic ? "Match Appearance" : rawValue.capitalized } }
+extension SharedSettings.ReaderPaper { var name: String { self == .automatic ? "Match Theme" : rawValue.capitalized } }
 extension SharedSettings.ReaderWidth { var name: String { rawValue.capitalized } }

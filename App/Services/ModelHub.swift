@@ -36,7 +36,7 @@ final class ModelHub {
         /// What the button at the top says.
         var title: String {
             switch source {
-            case .apple: "Apple"
+            case .apple: "Apple Models"
             case .claude: name.isEmpty ? "Claude" : "Claude \(name)"
             case .codex: name.isEmpty ? "Codex" : name
             default: name.isEmpty ? source.name : name

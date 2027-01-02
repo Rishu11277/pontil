@@ -29,8 +29,8 @@ struct LibraryView: View {
                     Choice("Section", chosen, LibrarySection.allCases) { $0.title }
                 }
                 Spacer(minLength: 0)
-                SearchField(prompt: "Search \(section.title.lowercased())", text: $query).frame(minWidth: 120, maxWidth: 224)
-                Button("Close", systemImage: "xmark") { withAnimation(Theme.quick) { window.library = nil } }.buttonStyle(QuietButtonStyle())
+                SearchField(prompt: "Search \(section == .macs ? section.title : section.title.lowercased())", text: $query).frame(minWidth: 120, maxWidth: 224)
+                Button("Close", systemImage: "xmark") { withAnimation(Theme.quick) { window.library = nil } }.buttonStyle(QuietButtonStyle()).help("Close (⎋)")
             }
             .padding(.horizontal, 16).padding(.vertical, 16)
             Group {

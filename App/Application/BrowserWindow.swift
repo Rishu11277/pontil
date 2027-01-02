@@ -139,6 +139,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     override func showWindow(_ sender: Any?) {
+        window?.title = model.title
         super.showWindow(sender)
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(sender)

@@ -191,7 +191,7 @@ private struct OwnRuleGroup: View {
 
     private func controls(_ rules: [OwnRule], name: String) -> some View {
         HStack(spacing: Theme.margin) {
-            Toggle(name, isOn: Binding(get: { rules.contains(where: \.isOn) }, set: { turn(rules, $0) })).labelsHidden().toggleStyle(.switch)
+            Toggle(name, isOn: Binding(get: { rules.contains(where: \.isOn) }, set: { turn(rules, $0) })).labelsHidden().toggleStyle(.pontil)
             Button("Delete", systemImage: "trash") { remove(rules) }.buttonStyle(QuietButtonStyle()).help(rules.count == 1 ? "Delete" : "Delete all \(rules.count)")
         }
     }
