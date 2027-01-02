@@ -124,6 +124,8 @@
     const purpose = purposeOf(field);
     if (!purpose) return;
     current = field;
+    // A new password that is already there needs no suggestion. Clearing the field brings the menu back.
+    if (purpose.isNew && purpose.isPassword && field.value) return;
     toldAt = performance.now();
     post({ type: "field", ...purpose, place: placeOf(field) });
   };
