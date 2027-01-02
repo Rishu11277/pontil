@@ -830,8 +830,14 @@ struct ImportSettings: View {
             Section {
                 if profiles.isEmpty { Text("No other browsers found").foregroundStyle(.secondary) }
                 ForEach(profiles) { profile in
-                    SettingRow(profile.name, results[profile.folder] ?? "Bookmarks and history") {
-                        if busy == profile.folder { ProgressView().controlSize(.small) } else { Button("Import") { run(profile) }.buttonStyle(.standard).disabled(busy != nil) }
+                    if profile.isProtected {
+                        SettingRow(profile.name, "macOS keeps this data private. Turn on Pontil under Full Disk Access and open Pontil again, or export a bookmarks file from \(profile.name) and choose it below.") {
+                            Button("Open System Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!) }.buttonStyle(.standard)
+                        }
+                    } else {
+                        SettingRow(profile.name, results[profile.folder] ?? "Bookmarks and history") {
+                            if busy == profile.folder { ProgressView().controlSize(.small) } else { Button("Import") { run(profile) }.buttonStyle(.standard).disabled(busy != nil) }
+                        }
                     }
                 }
             } header: { Text("From this Mac") } footer: { Text("Pontil only reads the other browser's files and never changes them. Importing twice doesn't create copies.") }

@@ -75,7 +75,7 @@ struct RootView: View {
                 .modifier(OverPage(isActive: isOverPage || isSlim))
                 .padding(Theme.margin)
                 .transition(.move(edge: .leading).combined(with: .opacity))
-                .onHover { if !$0, window.isSidebarPeeking, window.commandBar == nil { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
+                .onPointer { if !$0, window.isSidebarPeeking, window.commandBar == nil { withAnimation(Theme.spring) { window.isSidebarPeeking = false } } }
         }
         if !isTop, !window.isSidebarVisible, !window.isSidebarPeeking {
             // With the sidebar away, resting the pointer on the left edge brings it back for a moment.

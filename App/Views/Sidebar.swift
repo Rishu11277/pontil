@@ -107,7 +107,7 @@ struct AddressField: View {
         }
         .clipShape(.rect(cornerRadius: Theme.controlRadius))
         .typingRing(isActive: typing != nil, radius: Theme.controlRadius)
-        .onHover { isHovered = $0 }
+        .onPointer { isHovered = $0 }
     }
 
     private func address(_ tab: Tab?) -> some View {
@@ -227,7 +227,7 @@ private struct PinTile: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).onHover { isHovered = $0 }
+        .buttonStyle(.plain).onPointer { isHovered = $0 }
         .help(pin.title).accessibilityLabel(pin.title).accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onDrag {
             window.draggedPin = pin.id
@@ -374,7 +374,7 @@ struct TabRow: View {
         .contentShape(.rect)
         .onTapGesture { window.select(tab) }
         .onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }
-        .onHover { isHovered = $0 }
+        .onPointer { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }
         .help(tab.displayTitle)
@@ -487,64 +487,97 @@ private struct TabDrop: DropDelegate {
     }
 }
 
-/// The row at the bottom: the library and downloads, a button for every Space, the assistant and the settings.
+/// The bottom of the sidebar: every Space, and below them the library, the assistant and the settings. Everything starts at
+/// the left and keeps its place, however many Spaces there are.
 private struct SidebarFooter: View {
     let window: WindowModel
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        Group {
-            if window.isPrivate {
-                tools { Color.clear.frame(width: 0) }
-            } else {
-                // Every Space stays in view. Those that don't fit between the other buttons get rows of their own.
-                ViewThatFits(in: .horizontal) {
-                    tools { HStack(spacing: 0) { SpaceButtons(window: window) }.fixedSize() }
-                    VStack(spacing: 4) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 0)], alignment: .leading, spacing: 0) { SpaceButtons(window: window) }
-                        tools { Color.clear.frame(width: 0) }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            if !window.isPrivate {
+                SpaceButtons(window: window, spaces: browser.spaces, current: window.spaceID)
+                Rectangle().fill(.primary.opacity(Theme.line)).frame(height: 1).padding(.horizontal, 6)
             }
-        }
-        .showsNameTags().padding(.horizontal, 4)
-    }
-
-    private func tools(@ViewBuilder between middle: () -> some View) -> some View {
-        HStack(spacing: 0) {
             let hidden = browser.settings.hiddenButtons, buttons = ToolButtons(window: window, isTagged: true)
             HStack(spacing: 0) {
                 if !hidden.contains(ToolButtons.Item.library.rawValue) { buttons.button(.library) }
-                DownloadsButton(window: window, isTagged: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            middle()
-            HStack(spacing: 0) {
                 if !hidden.contains(ToolButtons.Item.assistant.rawValue) { buttons.button(.assistant) }
                 if !hidden.contains(ToolButtons.Item.settings.rawValue) { buttons.button(.settings) }
+                // Last, so that the others stay where they are when a download starts.
+                DownloadsButton(window: window, isTagged: true)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(height: 28)
         }
-        .frame(height: Theme.control)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).showsNameTags(window.editingSpace == nil)
     }
 }
 
 /// The icon of every Space. The one in front sits on a tile in its color.
 private struct SpaceButtons: View {
     let window: WindowModel
-    @Environment(Browser.self) private var browser
+    let spaces: [Space]
+    // Handed in rather than read below. SwiftUI didn't notice when it changed right after a Space was added.
+    let current: UUID
+
+    private static let most = 4
+    private var columns: Int { max(1, Int((window.sidebarWidth - 8) / Rows.cell)) }
 
     var body: some View {
-        ForEach(browser.spaces) { space in
-            let isCurrent = space.id == window.spaceID
-            Button { withAnimation(Theme.spring) { window.select(space: space.id) } } label: {
-                if isCurrent { ColorTile(symbol: space.symbol, color: space.tint.color) } else { Image(systemName: space.symbol) }
+        let rows = (spaces.count + 1 + columns - 1) / columns
+        if rows > Self.most {
+            ScrollViewReader { scroller in
+                ScrollView { icons }.scrollIndicators(.automatic).frame(height: Rows.cell * CGFloat(Self.most))
+                    .onChange(of: current, initial: true) { _, id in scroller.scrollTo(id) }
             }
-            .buttonStyle(QuietButtonStyle()).nameTag(space.name)
-            .accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .contextMenu { SpaceItems(window: window, space: space) }
+        } else {
+            icons
         }
-        Button("New Space", systemImage: "plus") { window.editingSpace = .init(space: nil) }.buttonStyle(QuietButtonStyle()).nameTag("New Space")
+    }
+
+    private var icons: some View {
+        Rows {
+            ForEach(spaces) { space in SpaceButton(window: window, space: space, isCurrent: space.id == current) }
+            Button("New Space", systemImage: "plus") { window.editingSpace = .init(space: nil) }.buttonStyle(QuietButtonStyle()).nameTag("New Space")
+        }
+    }
+}
+
+private struct SpaceButton: View {
+    let window: WindowModel
+    let space: Space
+    let isCurrent: Bool
+
+    var body: some View {
+        Button { withAnimation(Theme.spring) { window.select(space: space.id) } } label: {
+            if isCurrent { ColorTile(symbol: space.symbol, color: space.tint.color) } else { Image(systemName: space.symbol) }
+        }
+        .buttonStyle(QuietButtonStyle()).nameTag(space.name)
+        .accessibilityLabel(space.name).accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .contextMenu { SpaceItems(window: window, space: space) }
+    }
+}
+
+/// Buttons side by side, from the left, in as many rows as they need.
+nonisolated private struct Rows: Layout {
+    static let cell: CGFloat = 28
+
+    private func columns(in width: CGFloat?) -> Int {
+        guard let width, width.isFinite else { return 6 }
+        return max(1, Int(width / Self.cell))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let columns = columns(in: proposal.width), rows = (subviews.count + columns - 1) / columns
+        return CGSize(width: CGFloat(min(columns, subviews.count)) * Self.cell, height: CGFloat(rows) * Self.cell)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columns = columns(in: proposal.width)
+        for (index, view) in subviews.enumerated() {
+            let place = CGPoint(x: bounds.minX + CGFloat(index % columns) * Self.cell, y: bounds.minY + CGFloat(index / columns) * Self.cell)
+            view.place(at: place, proposal: ProposedViewSize(width: Self.cell, height: Self.cell))
+        }
     }
 }
 

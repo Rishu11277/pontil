@@ -222,7 +222,7 @@ struct ModelMenu: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: isButton, vertical: true)
         .help("Choose the model").accessibilityLabel("Model").accessibilityValue(hub.choice.title)
-        .onHover { if $0 { Task { await hub.look() } } }
+        .onPointer { if $0 { Task { await hub.look() } } }
     }
 
     private func pick(_ choice: ModelHub.Choice, _ name: String) -> some View {

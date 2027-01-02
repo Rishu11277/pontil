@@ -139,7 +139,7 @@ private struct TopTab: View {
         .padding(.leading, Theme.inset).padding(.trailing, 6).frame(minWidth: 90, idealWidth: 176, maxWidth: 200).frame(height: Theme.control)
         .rowBackground(isChosen: isCurrent, isHovered: isHovered, rest: isVisible ? Theme.rest : 0)
         .overlay(alignment: .bottom) { if let tint { Capsule().fill(tint).frame(height: 2).padding(.horizontal, Theme.inset) } }
-        .contentShape(.rect).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onHover { isHovered = $0 }
+        .contentShape(.rect).onTapGesture { window.select(tab) }.onMiddleClick { withAnimation(Theme.quick) { window.close(tab) } }.onPointer { isHovered = $0 }
         .tabDragging(tab, in: window)
         .contextMenu { TabMenu(window: window, tab: tab) }
         .help(tab.displayTitle).accessibilityElement(children: .combine).accessibilityLabel(tab.displayTitle)

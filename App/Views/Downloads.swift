@@ -62,7 +62,7 @@ struct DownloadsPanel: View {
             .buttonStyle(.wideStandard).padding(.top, 4)
         }
         .padding(12).frame(width: 400).floating()
-        .onHover { isHovered = $0 }
+        .onPointer { isHovered = $0 }
         .task(id: Rest(isQuiet: active == 0 && !isHovered, latest: items.first?.id)) {
             // A panel that the person opened stays until they close it.
             guard window.downloadsPanel == .byItself, active == 0, !isHovered else { return }
@@ -114,7 +114,7 @@ struct DownloadRow: View {
             .buttonStyle(QuietButtonStyle())
         }
         .padding(.horizontal, Theme.inset).frame(minHeight: 56).rowBackground(isHovered: isHovered && canOpen)
-        .contentShape(.rect).onHover { isHovered = $0 }
+        .contentShape(.rect).onPointer { isHovered = $0 }
         .onTapGesture { if canOpen { downloads.open(item) } }
         .onDrag { item.file.flatMap { canOpen ? NSItemProvider(contentsOf: $0) : nil } ?? NSItemProvider() }
         .help(canOpen ? "Open \(item.name)" : item.source?.absoluteString ?? item.name)

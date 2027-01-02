@@ -76,7 +76,7 @@ private struct FillMenuView: View {
             .font(Theme.small).foregroundStyle(.secondary).padding(.horizontal, Theme.inset).frame(height: 24)
         }
         .padding(8).floating()
-        .onHover { vault.isPointerOverMenu = $0 }
+        .onPointer { vault.isPointerOverMenu = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Fill in from Pontil")
     }
 }

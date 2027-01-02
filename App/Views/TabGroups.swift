@@ -29,7 +29,7 @@ struct GroupHeader: View {
         .rowBackground(isHovered: isHovered)
         .contentShape(.rect)
         .onTapGesture { window.fold(group) }
-        .onHover { isHovered = $0 }
+        .onPointer { isHovered = $0 }
         .onDrop(of: [.pontilTab], delegate: GroupDrop(window: window, group: group))
         .contextMenu { GroupMenu(window: window, group: group) }
         .accessibilityElement(children: .combine).accessibilityLabel("\(group.title), group with \(window.tabs(in: group).count) tabs")

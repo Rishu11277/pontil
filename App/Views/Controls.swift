@@ -71,7 +71,7 @@ struct PontilButtonStyle: ButtonStyle {
                     }
                 }
                 .contentShape(shape).opacity(isEnabled ? 1 : 0.4)
-                .onHover { isHovered = $0 }.animation(.easeOut(duration: 0.1), value: isHovered)
+                .onPointer { isHovered = $0 }.animation(.easeOut(duration: 0.1), value: isHovered)
         }
     }
 }
@@ -107,7 +107,7 @@ struct QuietButtonStyle: ButtonStyle {
                     .primary.opacity(!isEnabled ? 0 : configuration.isPressed ? Theme.pressed : isHovered ? Theme.hover : 0),
                     in: .rect(cornerRadius: size < 28 ? Theme.tileRadius : Theme.controlRadius))
                 .contentShape(.rect)
-                .onHover { isHovered = $0 }.animation(.easeOut(duration: 0.1), value: isHovered)
+                .onPointer { isHovered = $0 }.animation(.easeOut(duration: 0.1), value: isHovered)
         }
     }
 }
@@ -126,7 +126,7 @@ struct RowButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label.contentShape(.rect)
                 .rowBackground(isChosen: isChosen, isHovered: isHovered, isPressed: configuration.isPressed, rest: rest)
-                .onHover { isHovered = $0 }
+                .onPointer { isHovered = $0 }
         }
     }
 }
@@ -245,6 +245,50 @@ extension ToggleStyle where Self == PontilSwitchStyle {
     static var pontil: PontilSwitchStyle { .init() }
 }
 
+// MARK: Pointing
+
+/// Notices the pointer without taking clicks away from what it belongs to. SwiftUI's own onHover goes quiet in a whole window
+/// as soon as a lazy list or grid in it has rows, which in a browser is always.
+private struct PointerArea: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    final class Area: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var isInside = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+            // What scrolls away from under a resting pointer gets no event of its own. This runs in the middle of layout, so the news waits.
+            if isInside, !isPointedAt { Task { tell(isPointedAt) } }
+        }
+
+        private var isPointedAt: Bool { window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false }
+
+        override func mouseEntered(with event: NSEvent) { tell(true) }
+        override func mouseExited(with event: NSEvent) { tell(false) }
+
+        private func tell(_ isInside: Bool) {
+            // Behind a sheet, nothing can be clicked.
+            let isInside = isInside && window?.attachedSheet == nil
+            guard isInside != self.isInside else { return }
+            self.isInside = isInside
+            changed(isInside)
+        }
+    }
+
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { view.changed = changed }
+}
+
+extension View {
+    /// Runs when the pointer comes and when it leaves.
+    func onPointer(_ changed: @escaping (Bool) -> Void) -> some View { background { PointerArea(changed: changed).accessibilityHidden(true) } }
+}
+
 // MARK: Naming
 
 /// Where the pointer rests, and what is there.
@@ -262,7 +306,7 @@ private struct NameTag: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        content.onHover { isHovered = $0 }.anchorPreference(key: Pointed.self, value: .bounds) { isHovered ? .init(name: name, bounds: $0) : nil }
+        content.onPointer { isHovered = $0 }.anchorPreference(key: Pointed.self, value: .bounds) { isHovered ? .init(name: name, bounds: $0) : nil }
     }
 }
 
@@ -286,10 +330,10 @@ extension View {
     func nameTag(_ name: String) -> some View { modifier(NameTag(name: name)) }
 
     /// Where the name tags of everything inside appear.
-    func showsNameTags() -> some View {
+    func showsNameTags(_ isOn: Bool = true) -> some View {
         overlayPreferenceValue(Pointed.self) { place in
             GeometryReader { proxy in
-                if let place {
+                if isOn, let place {
                     Above(target: proxy[place.bounds]) {
                         Text(place.name).font(Theme.label).lineLimit(1).padding(.horizontal, 8).frame(height: 24)
                             .background(Raised(), in: .rect(cornerRadius: Theme.tileRadius)).hairline(Theme.tileRadius)

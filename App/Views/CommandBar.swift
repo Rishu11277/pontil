@@ -263,7 +263,7 @@ struct SuggestionList: View {
                     ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                         CommandRow(item: item, isSelected: index == model.selected)
                             .onTapGesture { model.run(item, inBackground: NSEvent.modifierFlags.contains(.command)) }
-                            .onContinuousHover { if case .active = $0, NSApp.currentEvent?.type == .mouseMoved { model.selected = index } }
+                            .onPointer { if $0 { model.selected = index } }
                     }
                 }
                 .padding(Theme.margin).frame(width: list.width)

@@ -6,6 +6,8 @@ public struct BrowserProfile: Identifiable, Sendable, Hashable {
     public var name: String
     public var family: Family
     public var folder: URL
+    /// macOS lets no other app read it until the person allows that.
+    public var isProtected = false
     public var id: URL { folder }
 }
 
@@ -35,6 +37,14 @@ public enum BrowserImport {
         var found: [BrowserProfile] = []
         for (name, path) in chromium {
             let root = applicationSupport.appending(path: path)
+            do {
+                _ = try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            } catch CocoaError.fileReadNoPermission {
+                found.append(BrowserProfile(name: name, family: .chromium, folder: root, isProtected: true))
+                continue
+            } catch {
+                continue
+            }
             // Profiles are usually called Default and Profile 1, but they don't have to be.
             let candidates = [root] + folders(in: root).filter { !["System Profile", "Guest Profile"].contains($0.lastPathComponent) }
             let real = candidates.filter { exists($0.appending(path: "Bookmarks")) || exists($0.appending(path: "History")) }

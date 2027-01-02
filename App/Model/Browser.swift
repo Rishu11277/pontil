@@ -168,6 +168,7 @@ final class Browser {
     @discardableResult
     func openWindow(isPrivate: Bool = false, frame: NSRect? = nil) -> WindowModel {
         let model = WindowModel(isPrivate: isPrivate, spaceID: activeWindow?.spaceID ?? spaces.first?.id ?? UUID())
+        if let width = activeWindow?.sidebarWidth { model.sidebarWidth = width }
         show(model, frame: frame)
         return model
     }
